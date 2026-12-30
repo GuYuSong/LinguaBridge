@@ -22,9 +22,6 @@ internal static partial class TextPatterns
     const string FileType = "(?i:md|txt|log|csv|jsonc?|xml|ya?ml|toml|ini|cfg|conf|env|lock|cmd|bat|ps1|sh|exe|dll|msi|lnk|reg|zip|rar|7z|gz|apk|docx?|xlsx?|pptx?|pdf|psd|fbx"
         + "|png|jpe?g|gif|svg|webp|ico|mp[34]|wav|html?|s?css|vue|m?[jt]sx?|cs|csproj|slnx?|c|cc|cpp|hp?p?|py|java|kt|go|rs|rb|php|lua|swift|sql|proto|uasset|umap|uproject|uplugin|us[fh]|gguf)";
 
-    /// <summary>What Windows and browsers add to the name of a second file: "报告(1).docx".</summary>
-    const string CopyNumber = "(?:[(（][0-9]+[)）])?";
-
     // ---- lines
 
     [GeneratedRegex(@"[^\r\n]+|\r\n|\n|\r", Plain, Timeout)]
@@ -93,12 +90,17 @@ internal static partial class TextPatterns
             (?<ticks>\x60+)(?:(?!\k<ticks>)[^\r\n])+\k<ticks>
             # links and images: the visible text is translated on its own. "[前端][登录]" is no link
             |!?\[(?<readable>(?>(?:\\.|[^\]\\\r\n]+)*))\](?:\((?:\\.|[^()\\\r\n]|\((?:\\.|[^()\\\r\n])*\))*\)|\[[\x20-\x7e-[\]]]*\])
-            # __bold__ and _italic_, but not snake_case
-            |(?<![a-zA-Z0-9_])(?<em>__|_)(?<readable>[^\s_](?:[^_\r\n]*?[^\s_])?)\k<em>(?![a-zA-Z0-9_])
+            # __bold__ and _italic_, but neither snake_case nor "__init__.py"
+            |(?<![a-zA-Z0-9_])(?<em>__|_)(?<readable>[^\s_](?:[^_\r\n]*?[^\s_])?)\k<em>(?![a-zA-Z0-9_]|\.[a-zA-Z])
             # ***strong***, **bold**, ~~struck~~ and *italic*
             |(?<em>\*\*\*|\*\*|~~|\*)(?<readable>[^\s*~](?:[^*~\r\n]*?[^\s*~])?)\k<em>
             # the target of a link whose text spans several pieces
             |\]\((?:[^()\r\n]|\([^()\r\n]*\))*\)
+            # a file in a project, also with a line number. Some folder or the file itself can have a name in another language
+            |(?<![A-Za-z0-9_.@~\-/\\])[A-Za-z0-9_.@~\-]+[/\\](?:(?![\w.@~\-]*\.[A-Za-z0-9]+{{Foreign}})[\w.@~\-]+[/\\])*(?:(?:[A-Za-z0-9_.\-]+(?<!\.{{FileType}})(?!{{NameBorders.BehindPath}}))?{{Foreign}}[\w.\-]*?{{NameBorders.Addition}}|[A-Za-z0-9_.\-]*?)\.{{FileType}}(?::[0-9]+){0,2}(?![A-Za-z0-9_])
+            # the same without an English folder in front. "作业-2.pdf", "试题A.pdf" and "日志v1.2.md" are names, but "重写a.cs" is not,
+            # "把/home/me/a.cs" is a path behind a word, and "所有.cs" means a type of files
+            |(?:(?<![\w\p{Nl}.@~\-/\\])|\G)(?=[\w\p{Nl}.\-/\\]*{{NameBorders.Addition}}\.[A-Za-z])(?<before>(?>(?:\G(?<!^)(?:[和与及跟或]|以及|还有|或者))?(?:{{NameBorders.BeforeFileName}})?))(?<file>(?:[A-Za-z0-9_\-]{0,60}(?={{Foreign}})[\w\--[a-zA-Z]]{1,60}[/\\](?!(?:home|var|etc|usr|opt|tmp|mnt|media|srv|root|Users|Volumes)/)(?:[\w.\-]{1,80}[/\\]){0,20}[\w.\-]{1,80}?|(?!(?>(?:{{NameBorders.BeforeFileType}}){1,8})\.){{NameBorders.Sign}}{0,80}{{Foreign}}(?:(?:[vV]?[0-9]+[A-Za-z]?|[_\-](?!_)[A-Za-z0-9_\-]*)(?:[._\-][0-9]+)*|[A-Z](?=[(（.](?!(?:cs|js|ts|java|py)(?![A-Za-z]))))?){{NameBorders.Addition}}(?<!{{NameBorders.NoEndOfName}})\.(?!env(?![A-Za-z0-9_])){{FileType}})(?![A-Za-z0-9_])
             # numbers with a scale
             |{{Amount.Pattern}}
             # identifiers with hyphens, language names
@@ -111,11 +113,6 @@ internal static partial class TextPatterns
             |(?<![a-zA-Z0-9_])(?:git\s+(?:add|branch|checkout|cherry-pick|clone|commit|diff|fetch|log|merge|pull|push|rebase|reset|restore|revert|show|stash|status|switch|worktree)|(?:npm|pnpm|yarn|cargo|dotnet)\s+(?:build|install|publish|restore|run|test)|p4\s+(?:sync|edit|revert|submit|changes|opened))(?![a-zA-Z0-9_])
             # HTML tags and web addresses
             |<(?!{{Foreign}})[^<>\r\n]{1,600}>|(?<path>(?:https?|file|ftp)://[^\s<>""'\x60，。；！？、）》\]\u3400-\u9fff]*)
-            # a file in a project, also with a line number. Some folder or the file itself can have a name in another language
-            |(?<![A-Za-z0-9_.@~\-/\\])[A-Za-z0-9_.@~\-]+[/\\](?:(?![\w.@~\-]*\.[A-Za-z0-9]+{{Foreign}})[\w.@~\-]+[/\\])*(?:(?:[A-Za-z0-9_.\-]+(?<!\.{{FileType}})(?!{{NameBorders.BehindPath}}))?{{Foreign}}[\w.\-]*?{{CopyNumber}}|[A-Za-z0-9_.\-]*?)\.{{FileType}}(?::[0-9]+){0,2}(?![A-Za-z0-9_])
-            # the same without an English folder in front. A number can stand behind the name, but "看一下a.cs" is not one,
-            # "把/home/me/a.cs" is a path behind a word, and "所有.cs" means a type of files
-            |(?:(?<![\w.@~\-/\\])|\G)(?=[\w.\-/\\]*{{CopyNumber}}\.[A-Za-z])(?<before>(?:\G[和与及跟或])?(?:[\w\-]*(?:{{NameBorders.BeforeFileName}}))?)(?<file>(?:[A-Za-z0-9_\-]{0,60}(?={{Foreign}})[\w\--[a-zA-Z]]{1,60}[/\\](?!(?:home|var|etc|usr|opt|tmp|mnt|media|srv|root|Users|Volumes)/)(?:[\w.\-]{1,80}[/\\]){0,20}[\w.\-]{1,80}?|(?!(?>(?:{{NameBorders.BeforeFileType}}){1,8})\.)[\w\-]{0,80}{{Foreign}}(?:[vV]?[0-9]+(?:\.[0-9]+)*)?){{CopyNumber}}(?<!{{NameBorders.NoEndOfName}})\.(?!env\b){{FileType}})(?![A-Za-z0-9_])
             # absolute and relative paths. Behind a Chinese word, "/" can also mean "or"
             |(?<path>(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\|\.{1,2}/|~/|(?<![\w/])/(?!/)|(?<={{Foreign}})/(?=[A-Za-z0-9_.\-]+/[\w.\-]))[\w.:@%+~\-\\/]+)
             # paths inside a project

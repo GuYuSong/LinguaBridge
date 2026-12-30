@@ -32,6 +32,8 @@ internal static class FrontendPatches
                 "e=yield*N1({try:signal=>CBTranslator.send(e,signal),catch:err=>err});"),
             After("N(`EnvironmentCommands.editQueuedRun`)(function*(e){",
                 "e=yield*N1({try:signal=>CBTranslator.send(e,signal,true),catch:err=>err});"),
+            After("N(`EnvironmentCommands.respondToThreadUserInput`)(function*(e){",
+                "e=yield*N1({try:signal=>CBTranslator.answer(e,signal),catch:err=>err});"),
             // Providers with a logo of their own need no room for CA / CL initials.
             After("function emn(e,t){if(Cq(e.accentColor))return!0;",
                 "if(CBTranslator.providerLogo(e))return!1;")),
@@ -55,11 +57,19 @@ internal static class FrontendPatches
                 "(0,Z.jsx)(CBTranslator.Copy,{react:$,message:i,item:r?.item,component:Qx,showCopyButton:a,streaming:o})"),
             // The last button below a question. The function for messages of scheduled tasks has a similar row without it.
             After("(0,Z.jsx)(D6,{text:be,label:a({$_hash:`1e4799a24780496c`,$_tree:`Copy prompt link`}),icon:kl,variant:`ghost`})",
-                ",(0,Z.jsx)(CBTranslator.Sent,{react:$,Button:qr,Tooltip:ae,Icon:CBLanguages,message:n.message,item:n.projectedItem?.item})")),
+                ",(0,Z.jsx)(CBTranslator.Sent,{react:$,Button:qr,Tooltip:ae,Icon:CBLanguages,message:n.message,item:n.projectedItem?.item})"),
+            // The row of a question that the AI has asked.
+            Instead("n=(0,Z.jsx)(V4,{...e})",
+                "n=e.workEntry.itemType===`user_input_request`?(0,Z.jsx)(CBTranslator.InquiryRow,{react:$,component:V4,...e}):(0,Z.jsx)(V4,{...e})")),
         new("ChatView-C7QGXF8Z.js", "18134442AE2FE7A85BB198F8EA551EF8C585855C4947F87388FE001A596A278A", ImportBridge + ImportIcon,
             // The 文/A button in the composer.
             Instead("children:Td}),(0,$.jsxs)(SB,{compact:Fa,canOperateThread:o",
                 "children:Td}),(0,$.jsx)(CBTranslator.Settings,{react:Z,Icon:CBLanguages,primary:mt,local:!Mf&&a===mt,thread:v,useAction:Jo,useValue:y,server:Xl}),(0,$.jsxs)(SB,{compact:Fa,canOperateThread:o"),
+            // The card with a question of the AI, and the 文/A symbol in its title.
+            Instead("(0,$.jsx)(SU,{prompt:p,",
+                "(0,$.jsx)(CBTranslator.Inquiry,{react:Z,component:SU,prompt:p,"),
+            Instead("className:`gap-0`,children:[pe,me,he]",
+                "className:`gap-0`,children:[(0,$.jsx)(CBTranslator.InquiryOriginal,{react:Z,Button:_6.Dismiss,Icon:CBLanguages,thread:i?.threadId,id:n.requestId}),pe,me,he]"),
             // T3 only stores what was sent. Where it puts a message back into the composer, the user gets their own words:
             // after "Edit from here", when a message in the queue is edited, and with the arrow keys.
             Instead("await Gm({message:C,environmentId:n,",

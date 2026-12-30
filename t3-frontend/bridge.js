@@ -3,11 +3,13 @@
 import { api, getEpoch, getStatus, isActive, isTurnedOff, refreshUnlessPaused, subscribe } from './state.js'
 import { setWake } from './service.js'
 import { parseLegacy } from './legacy.js'
-import { asWritten, describe, isQuestion, isUnread, latestOriginal, loadWordings, messageKey, questionOf, showOriginal, start, translateReply, viewOf } from './messages.js'
+import { asWritten, describe, isQuestion, isRecent, isUnread, latestOriginal, loadWordings, messageKey, questionOf, showOriginal, start, translate, translateReply, viewOf } from './messages.js'
+import { readable, shownEntry, textOf, translated, typedAnswers } from './inquiries.js'
 import { setProviders } from './providers.js'
 import { openPanel } from './panel.js'
 
 export { asWritten, link, send, unreadHistory } from './messages.js'
+export { answer } from './inquiries.js'
 
 const TRANSLATING = '正在翻译…'
 
@@ -141,6 +143,68 @@ function symbol(React, { Button, Tooltip, Icon }, variant, original) {
     }
   })
   return React.createElement(Tooltip, { render: button, label: '原文' }, React.createElement(Icon, { className: 'size-3', 'aria-hidden': true }))
+}
+
+// ---- questions that the AI asks the user
+
+/**
+ * These questions as they are to be shown, or undefined while there is no translation. An open one is always
+ * translated, but its row in the chat is not, if that would send an old text to another service.
+ */
+function useInquiry(React, thread, id, questions, when) {
+  const [view, data] = useView(React, { threadId: thread }, { id })
+  useStatus(React)
+  const enabled = isActive() && !!thread
+  const text = React.useMemo(() => textOf(questions), [questions])
+  const isCurrent = data?.source === text && !!data.display
+  view.questions = questions
+  React.useEffect(() => {
+    if (!enabled || isCurrent && !data.warning || view.isBusy && !when.open) return
+    translate(view, { op: 'inquiry', thread, id, text, final: true, ...when })
+  }, [view, text, enabled, getEpoch()])
+  return React.useMemo(() => !enabled ? questions : isCurrent ? translated(questions, data.display) : undefined, [questions, enabled, isCurrent, data])
+}
+
+/** The card above the composer. */
+export function Inquiry({ react: React, component, prompt, onToggleOption, ...props }) {
+  const { questions } = prompt
+  const known = useInquiry(React, props.threadRef?.threadId, prompt.requestId, questions, { open: true })
+  const shown = React.useMemo(() => ({
+    ...prompt, questions: known ?? questions.map(question => ({ ...question, header: question.header + ' · ' + TRANSLATING }))
+  }), [prompt, known])
+  // One click on an option sends it, so it must not count in the moment when the translation has just moved the options.
+  const moved = React.useRef(0)
+  React.useLayoutEffect(() => known ? undefined : () => { moved.current = Date.now() }, [known])
+  const choose = React.useCallback((...choice) => Date.now() - moved.current > 300 && onToggleOption(...choice), [onToggleOption])
+  return React.createElement(component, { ...props, prompt: shown, onToggleOption: choose })
+}
+
+/** The row in the chat. */
+export function InquiryRow({ react: React, component, ...props }) {
+  const { workEntry: entry } = props, { structuredPayload: item } = entry
+  const known = useInquiry(React, item.threadId, item.requestId, item.questions, { recent: isRecent(entry) })
+  const typed = typedAnswers(item)
+  useWordings(React, typed)
+  const answers = JSON.stringify(typed.map(({ item, message, question, rest }) => [question, asWritten(item, message).text + rest]))
+  const shown = React.useMemo(() => shownEntry(entry, known ?? item.questions, Object.fromEntries(JSON.parse(answers))), [entry, known, answers])
+  return React.createElement(component, { ...props, workEntry: shown })
+}
+
+/** The 文/A symbol in the title of the card, which opens the words of the AI. */
+export function InquiryOriginal({ react: React, Button, Icon, thread, id }) {
+  const [view, data] = useView(React, { threadId: thread }, { id })
+  const status = useStatus(React)
+  if (!isActive() || status.originals === false || !view.questions) return null
+  const open = event => {
+    event.preventDefault()
+    event.stopPropagation()
+    openPanel(() => isTurnedOff() ? null : { inquiry: readable(view.questions), warning: data?.warning }, 'source')
+  }
+  // The whole title is a button already, which cannot contain another one.
+  return React.createElement(Button, {
+    render: React.createElement('span', { role: 'button', tabIndex: 0 }), 'aria-label': '原文', title: '原文', 'aria-haspopup': 'dialog',
+    onClick: open, onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') open(event) }
+  }, React.createElement(Icon, { className: 'size-3', 'aria-hidden': true }))
 }
 
 // ---- the 文/A button in the composer

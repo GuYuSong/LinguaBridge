@@ -17,18 +17,24 @@ internal sealed class SegmentTranslator(Options options, Direction direction, Ca
     readonly bool isLocal = options.Backend == "local";
     readonly ProviderBatch? batch = options.Backend == "host" ? new(ModelProfile.Current(options), cancel) : null;
 
-    internal async Task<string> Translate(string text)
+    /// <param name="text">The segment, with tokens in place of everything that stays as it is.</param>
+    /// <param name="context">What a short text belongs to, for example the question to an option. It is not translated.</param>
+    internal async Task<string> Translate(string text, string context = "")
     {
         var hints = Hints(text);
-        var answer = await Ask(text, hints);
+        var answer = await Ask(text, hints, context);
         // A provider's model does not repeat its mistake every time, and one bad segment would cost the whole text.
-        if (batch != null && (ProblemIn(text, answer) != null || !Tokens(text).SequenceEqual(Tokens(answer)))) answer = await Ask(text, hints);
+        // Any model can also take words from the context into its answer.
+        if ((batch != null || context != "") && (ProblemIn(text, answer) != null || !Tokens(text).SequenceEqual(Tokens(answer))))
+            answer = await Ask(text, hints, "");
         return ProblemIn(text, answer) is { } problem ? throw new BridgeError(problem) : answer;
     }
 
-    Task<string> Ask(string text, string hints) => batch != null
-        ? batch.Translate(target.PromptName, hints, text)
-        : Ask(new ModelQuery($"{hints}将以下文本翻译为{target.PromptName}，注意只需要输出翻译后的结果，不要额外解释：\n{text}",
+    Task<string> Ask(string text, string hints, string context) => batch != null
+        ? batch.Translate(target.PromptName, hints, context, text)
+        : Ask(new ModelQuery(hints + (context == ""
+                ? $"将以下文本翻译为{target.PromptName}，注意只需要输出翻译后的结果，不要额外解释：\n{text}"
+                : $"{context}\n参考上面的信息，把下面的文本翻译成{target.PromptName}，注意不需要翻译上文，也不要额外解释：\n{text}"),
             MaxTokens(text), target.Code == "mn" && ModelProfile.Current(options).IsDefault));
 
     async Task<string> Ask(ModelQuery query)

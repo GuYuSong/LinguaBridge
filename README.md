@@ -8,7 +8,7 @@
 
 ## 功能
 
-- **双向翻译**：提问译好后发送，回复边接收边翻译。提供 102 种语言和书写形式，默认中文和英文。
+- **双向翻译**：提问译好后发送，回复边接收边翻译，AI 向你提问时的问题和选项也会翻译。提供 102 种语言和书写形式，默认中文和英文。
 - **代码保持原样**：代码块、命令、路径、链接和标识符不参与翻译。提问的译文如果改动了数字，或漏掉了「不要」这类禁止要求，就不会发出。
 - **随时核对原文**：可以查看和复制你输入的原文、实际发给 AI 的内容，以及未经翻译的 AI 回复。
 - **术语表**：每组语言各有一份，用来固定专有名词的译法。
@@ -84,7 +84,7 @@ powershell -ExecutionPolicy RemoteSigned -File install.ps1    # 安装到 %LOCAL
 1. 安装新版 T3 Code，取出它的界面文件：`npx @electron/asar extract "%LOCALAPPDATA%\Programs\t3code\resources\server.asar" t3`，文件在 `t3\apps\server\dist\client`。
 2. 更新 `SupportedVersion`，以及各文件的名称和 SHA-256。
 3. 逐条核对改动。压缩后的变量名每个版本都会变。
-4. 编译后运行 `bin\LinguaBridge.exe bridge t3 prepare`，成功后在 T3 中试用发送、回复、排队消息、重新编辑和查看原文。
+4. 编译后运行 `bin\LinguaBridge.exe bridge t3 prepare`，成功后在 T3 中试用发送、回复、排队消息、重新编辑、回答 AI 的提问和查看原文。
 
 ### 发布
 

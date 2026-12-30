@@ -4,8 +4,8 @@ using System.Text.Json.Nodes;
 namespace LinguaBridge;
 
 /// <summary>
-/// The common part of the adapters for Claude and for the Agent Client Protocol. Only prompts and answers are translated.
-/// Tools, permissions, thoughts, history and subagents pass through unchanged.
+/// The common part of the adapters for Claude and for the Agent Client Protocol. Only prompts, answers and questions of the
+/// AI are translated. Tools, permissions, thoughts, history and subagents pass through unchanged.
 /// </summary>
 internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
     : ChatAdapter(agent, client, originals)
@@ -83,11 +83,19 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
     /// <summary>Handles a message of the tool. Returns false when the original line is to be passed on.</summary>
     protected abstract Task<bool> Handle(JsonObject message);
 
+    /// <summary>Puts the AI's own words back into the answer to its questions. Returns false for every other message.</summary>
+    protected virtual Task<bool> Restore(JsonObject message) => Task.FromResult(false);
+
     internal override async Task ReadClient(TextReader input)
     {
         while (await input.ReadLineAsync(closing) is { } line)
         {
             var message = Json.TryParse(line);
+            if (message != null && await Restore(message))
+            {
+                await ToAgent.Write(message);
+                continue;
+            }
             var chat = message == null ? null : ChatOf(message);
             if (chat != null && IsInterrupt(message!) && Turns.TryGetValue(chat, out var running)) running.Stop();
             var prompt = chat == null ? null : PromptOf(message!);

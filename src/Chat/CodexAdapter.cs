@@ -11,7 +11,7 @@ namespace LinguaBridge;
 internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
     : ChatAdapter(agent, client, originals)
 {
-    const string AnswerDelta = "item/agentMessage/delta";
+    const string AnswerDelta = "item/agentMessage/delta", Question = "item/tool/requestUserInput";
     const int MaxOpenTurns = 128;
     static readonly TimeSpan TurnLifetime = TimeSpan.FromHours(6);
 
@@ -21,6 +21,9 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
     readonly ConcurrentDictionary<string, Turn> latest = new();
     readonly ConcurrentDictionary<(string Thread, string Turn), Turn> turns = new();
     readonly ConcurrentDictionary<(string Thread, string Request), CancellationTokenSource> translating = new();
+
+    /// <summary>The questions of the AI that have no answer yet, by the ID of their request.</summary>
+    readonly ConcurrentDictionary<string, (string Thread, Inquiry Inquiry)> inquiries = new();
 
     /// <summary>The threads that the user has opened or written to. The others belong to subagents.</summary>
     readonly ConcurrentDictionary<string, bool> chats = new();
@@ -48,6 +51,16 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
         while (await input.ReadLineAsync(closing) is { } line)
         {
             var message = isT3 ? null : Json.TryParse(line);
+            if (message?["result"] is JsonObject result && result["answers"] is JsonObject given
+                && message["id"]?.ToJsonString() is { } answered && inquiries.TryRemove(answered, out var open))
+            {
+                await prompts.Add(open.Thread, async () =>
+                {
+                    result["answers"] = await open.Inquiry.Restore(given);
+                    await ToAgent.Write(message);
+                });
+                continue;
+            }
             if (message?["params"] is not JsonObject parameters || message.Text("method") is not { } method)
             {
                 await ToAgent.Write(line);
@@ -220,6 +233,18 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
             {
                 if (request.Turn != null) await OpenTurn(line, message, request, request.Turn);
                 else await answers.Add(request.Thread, () => SendHistory(line, message, request.Thread));
+                continue;
+            }
+            if (method == Question && id != null && message["params"] is JsonObject asked && asked["questions"] is JsonArray questions
+                && asked.Text("threadId") is { } chat && TurnOf(chat, method, asked) is { IsTranslated: true } asking)
+            {
+                await answers.Add(chat, async () =>
+                {
+                    var inquiry = await Inquiry.Show(questions, asking);
+                    Originals.Add(chat, asking, inquiry.Text, inquiry.Warning);
+                    inquiries[id] = (chat, inquiry);
+                    await ToClient.Write(message);
+                });
                 continue;
             }
             if (method == null || id != null || message["params"] is not JsonObject parameters || parameters.Text("threadId") is not { } thread

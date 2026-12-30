@@ -5,7 +5,7 @@ namespace LinguaBridge;
 /// <summary>Translates Markdown with the settings of one conversation turn.</summary>
 internal sealed class Translator(Options options)
 {
-    const int MaxLength = 1_000_000;
+    const int MaxLength = 1_000_000, MaxContext = 1000;
 
     internal Options Options => options;
 
@@ -15,6 +15,34 @@ internal sealed class Translator(Options options)
 
     internal Task<string> TranslateInto(string languageCode, string text, CancellationToken cancel) =>
         Translate(text, new Direction(Language.Get(languageCode)), cancel);
+
+    /// <summary>
+    /// Translates an inquiry, which is a question that the AI asks the user. Its title and its options are too short to
+    /// be clear without the question. A text that cannot be translated stays as it is, and the first reason is returned.
+    /// </summary>
+    /// <param name="texts">The title, the question, and then the name and the description of every option.</param>
+    internal async Task<(string[] Texts, string? Warning)> TranslateInquiry(IReadOnlyList<string> texts, CancellationToken cancel)
+    {
+        var direction = options.Languages.ToMe;
+        var model = new SegmentTranslator(options, direction, cancel);
+        string? warning = null;
+        var shown = await Task.WhenAll(texts.Select(Show));
+        // Two options must not get the same name.
+        foreach (var same in Enumerable.Range(1, shown.Length / 2 - 1).Select(option => option * 2).GroupBy(name => shown[name]).Where(same => same.Count() > 1).ToList())
+            foreach (var name in same) shown[name] += $" ({texts[name]})";
+        return (shown, warning);
+
+        async Task<string> Show(string text, int position)
+        {
+            var context = texts[position == 1 ? 0 : 1];
+            try { return await Translate(text, model, direction, cancel, context.Length <= MaxContext ? context : context[..MaxContext]); }
+            catch (Exception error)
+            {
+                warning ??= BridgeError.Describe(error);
+                return text;
+            }
+        }
+    }
 
     /// <summary>Translates the text of one prompt part and moves its file references to their new positions.</summary>
     internal async Task<string> TranslatePart(JsonObject part, CancellationToken cancel)
@@ -26,10 +54,13 @@ internal sealed class Translator(Options options)
             : await TranslatePrompt(text, cancel);
     }
 
-    async Task<string> Translate(string text, Direction direction, CancellationToken cancel)
+    Task<string> Translate(string text, Direction direction, CancellationToken cancel) =>
+        Translate(text, new SegmentTranslator(options, direction, cancel), direction, cancel);
+
+    static async Task<string> Translate(string text, SegmentTranslator model, Direction direction, CancellationToken cancel, string context = "")
     {
         if (!direction.AppliesTo(text) || Json.IsDocument(text)) return text;
         if (text.Length > MaxLength) throw new BridgeError("文本过长，请拆分为多条消息");
-        return await new TextTranslation(options, direction, cancel).Document(text);
+        return await new TextTranslation(model, direction, cancel, context).Document(text);
     }
 }

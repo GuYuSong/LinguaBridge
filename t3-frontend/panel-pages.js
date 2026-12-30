@@ -13,12 +13,13 @@ export class OriginalPage {
       body.append(note(panel.isEnabled ? '当前会话还没有可查看的回复。' : '翻译已关闭，消息按原文显示。'))
       return
     }
-    const { question, sent } = original
+    const { question, sent, inquiry } = original
     if (question) section(body, '原文', question)
     else if (question === null) body.append(note('没有保存这条提问的原文。'))
     if (sent) section(body, '发给 AI', sent)
     if (original.original) section(body, 'AI 回复', original.original)
-    if (original.warning) body.append(warning('AI 回复未翻译。' + original.warning))
+    if (inquiry) section(body, 'AI 提问', inquiry)
+    if (original.warning) body.append(warning((inquiry ? 'AI 提问未完全翻译。' : 'AI 回复未翻译。') + original.warning))
   }
 }
 

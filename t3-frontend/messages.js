@@ -7,9 +7,10 @@ const prompts = new Map() // message key -> the prompt as the service returned i
 const wordings = new Map() // message key -> what was sent and what the user wrote, for prompts this window has not sent. null: not known
 const runs = new Map()    // run key -> its prompts in order, each with its message ID and the text that was sent
 const replies = new Map() // thread -> message keys of its answers, in order
-const views = new Map()   // message key -> the state of one answer
+const views = new Map()   // message key -> the state of one answer, or of one request with questions of the AI
 const onScreen = new Map() // message key -> originals of the answers T3 is showing right now
 const DAY = 86_400_000
+const ANSWER = 'async-answer:' // T3 lists the answer to questions of the AI as a message with this and the ID of the request
 
 const keyOf = (thread, id) => JSON.stringify([thread, id])
 const runKey = item => keyOf(item?.threadId, item?.runId)
@@ -88,6 +89,12 @@ export function link(items) {
     if (item.type === 'assistant_message') listIn(repliesOfThread, item.threadId).push(keyOf(item.threadId, item.messageId || item.id))
     if (item.type !== 'user_message' || !item.messageId || !item.runId || item.senderThreadId || item.scheduledTaskId
       || item.status === 'cancelled') continue
+    if (item.messageId.startsWith(ANSWER)) {
+      // Only what the user has typed was a prompt. The options are the AI's own words.
+      const typed = views.get(keyOf(item.threadId, item.messageId.slice(ANSWER.length)))?.typed
+      if (typed) listIn(promptsOfRun, runKey(item)).push(...typed)
+      continue
+    }
     // T3 can give an edited prompt a new message ID. Its translation is stored under the run.
     const previous = runs.get(runKey(item))?.at(-1)?.id
     const edited = previous && prompts.get(keyOf(item.threadId, previous))
@@ -105,7 +112,7 @@ export function link(items) {
  * arrived within a day can still be translated, even if this window or the service has not seen its prompt.
  */
 export function describe(item, message) {
-  const asked = runs.get(runKey(item)) || [], isNew = Date.now() - Date.parse(message.createdAt) < DAY
+  const asked = runs.get(runKey(item)) || [], isNew = isRecent(message)
   return {
     asked, isNew,
     prompt: prompts.get(keyOf(item?.threadId, asked.at(-1)?.id)) || (isNew && !asked.length ? withoutPrompt() : undefined),
@@ -113,6 +120,8 @@ export function describe(item, message) {
     sent: asked.map(({ id }) => prompts.get(keyOf(item?.threadId, id))?.text).filter(Boolean).join('\n\n')
   }
 }
+
+export const isRecent = ({ createdAt }) => Date.now() - Date.parse(createdAt) < DAY
 
 /** The AI also goes on by itself, for example when a command in the background has ended. Then the current settings count. */
 function withoutPrompt() {
@@ -183,20 +192,25 @@ function publish(view, data) {
   for (const notify of view.listeners) notify()
 }
 
-/** Asks for the translation of an answer. While one request is running, only the latest text waits. */
-export async function translateReply(view, job) {
-  view.next = job
+/** Asks for the translation of an answer. */
+export function translateReply(view, { thread, id, run, asked, isNew, text, final, progress }) {
+  const request = { op: 'reply', thread, id, prompts: asked.map(prompt => prompt.id), text, final, progress }
+  if (isNew) Object.assign(request, { recent: true, run, question: final ? asked.at(-1)?.text : undefined })
+  return translate(view, request)
+}
+
+/** Asks for a translation. While one request is running, only the latest text waits. */
+export async function translate(view, next) {
+  view.next = next
   if (view.isBusy) return
   view.isBusy = true
   try {
     while (view.next && !isTurnedOff()) {
-      const { thread, id, run, asked, isNew, text, final, progress } = view.next
+      const request = view.next, { text, final } = request
       view.next = null
       const started = getEpoch()
       const controller = view.controller = new AbortController()
       let data = { original: text, source: text, final }
-      const request = { op: 'reply', thread, id, prompts: asked.map(prompt => prompt.id), text, final, progress }
-      if (isNew) Object.assign(request, { recent: true, run, question: final ? asked.at(-1)?.text : undefined })
       try { data = { ...await api(request, controller.signal), ...data } }
       catch (error) { data = { ...data, display: text, show: true, warning: error.message } }
       if (isTurnedOff() || started !== getEpoch() || controller.signal.aborted) continue

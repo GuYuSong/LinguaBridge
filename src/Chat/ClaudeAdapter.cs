@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 
 namespace LinguaBridge;
@@ -8,6 +9,9 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
 {
     /// <summary>Claude only tells the real name of the chat with its first message.</summary>
     const string Chat = "claude";
+
+    /// <summary>The questions of the AI that have no answer yet, by the ID of their request.</summary>
+    readonly ConcurrentDictionary<string, Inquiry> inquiries = new();
 
     protected override string ChatOf(JsonObject message) => Chat;
 
@@ -44,6 +48,13 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
             case "assistant" when message["message"] is JsonObject content && content.Text("role") == "assistant":
                 await turn.FinishAll();
                 return await SendIfChanged(message, await TranslateContent(turn, content));
+            case "control_request" when message.Text("request_id") is { } id && message["request"] is JsonObject request && request.Text("subtype") == "can_use_tool"
+                    && request.Text("tool_name") == "AskUserQuestion" && request["input"] is JsonObject input && input["questions"] is JsonArray questions:
+                await turn.FinishAll();
+                var inquiry = inquiries[id] = await Inquiry.Show(questions, turn);
+                Originals.Add(turn.Chat, turn, inquiry.Text, inquiry.Warning);
+                await ToClient.Write(message);
+                return true;
             case "result":
                 await turn.FinishAll();
                 var isAnswer = message.Text("subtype") == "success" && message["structured_output"] == null;
@@ -51,6 +62,16 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
             default:
                 return false;
         }
+    }
+
+    protected override async Task<bool> Restore(JsonObject message)
+    {
+        if (message.Text("type") != "control_response" || message["response"] is not JsonObject response || response.Text("request_id") is not { } id
+            || !inquiries.TryRemove(id, out var inquiry)
+            || response["response"] is not JsonObject decision || decision["updatedInput"] is not JsonObject input) return false;
+        input["questions"] = inquiry.Questions;
+        if (input["answers"] is JsonObject answers) input["answers"] = await inquiry.Restore(answers);
+        return true;
     }
 
     async Task<bool> HandlePart(Turn turn, JsonObject message, JsonObject part)

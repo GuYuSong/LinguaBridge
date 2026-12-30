@@ -15,9 +15,11 @@ internal sealed class ProviderBatch(ModelProfile model, CancellationToken cancel
     /// <summary>Small requests that run side by side are faster, unless each one needs a process of its own.</summary>
     readonly (int Segments, int Length) limit = model.Host!.NeedsProcess ? (30, 3000) : (10, 1000);
 
-    sealed record Segment(string Target, string Glossary, string Text)
+    sealed record Segment(string Target, string Glossary, string Context, string Text)
     {
         internal readonly TaskCompletionSource<string> Translation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal object ForModel => Context == "" ? new { Target, Glossary, Text } : (object)new { Target, Glossary, Context, Text };
     }
 
     readonly List<Segment> waiting = [];
@@ -26,9 +28,9 @@ internal sealed class ProviderBatch(ModelProfile model, CancellationToken cancel
     readonly CancellationTokenSource stopping = CancellationTokenSource.CreateLinkedTokenSource(cancel);
     Exception? failure;
 
-    internal Task<string> Translate(string target, string glossary, string text)
+    internal Task<string> Translate(string target, string glossary, string context, string text)
     {
-        var segment = new Segment(target, glossary, text);
+        var segment = new Segment(target, glossary, context, text);
         lock (waiting)
         {
             waiting.Add(segment);
@@ -76,7 +78,7 @@ internal sealed class ProviderBatch(ModelProfile model, CancellationToken cancel
     /// <summary>Returns false if the answer does not have a translation for each segment.</summary>
     async Task<bool> Request(IReadOnlyCollection<Segment> segments)
     {
-        var answer = await Ask(Json.Write(new { requests = segments.Select(segment => new { segment.Target, segment.Glossary, segment.Text }) }));
+        var answer = await Ask(Json.Write(new { requests = segments.Select(segment => segment.ForModel) }));
         var translations = (Json.TryParse(WithoutFence(answer.Trim()))?["translations"] as JsonArray)?
             .Select(item => item is JsonValue value && value.TryGetValue<string>(out var text) ? text.Trim() : "").ToList();
         if (translations?.Count != segments.Count || translations.Contains("")) return false;

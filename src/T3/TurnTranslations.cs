@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace LinguaBridge;
@@ -9,7 +10,7 @@ namespace LinguaBridge;
 /// </summary>
 internal sealed class TurnTranslations
 {
-    const string PromptRole = "frontend:prompt", ReplyRole = "frontend:reply";
+    const string PromptRole = "frontend:prompt", ReplyRole = "frontend:reply", InquiryRole = "frontend:inquiry";
     const int MaxTurns = 256, MaxStreams = 64, MaxPromptsPerReply = 32;
     static readonly TimeSpan TurnLifetime = TimeSpan.FromHours(24), StreamLifetime = TimeSpan.FromMinutes(30);
 
@@ -48,6 +49,7 @@ internal sealed class TurnTranslations
         {
             "send" => await Send(key, text, options, active.Token),
             "user" => new { display = Written(key, text, options) },
+            "inquiry" => await Inquiry(key, text, request, options, active.Token),
             _ => await Reply(key, text, request, options, active.Token)
         };
     }
@@ -102,6 +104,28 @@ internal sealed class TurnTranslations
         };
         if (isFinal && warning == null) replies.Put(key.Thread, key.Id, ReplyRole, text, Json.Write(answer), settings.Cache);
         return answer;
+    }
+
+    /// <summary>
+    /// Questions that the AI asks the user. The text is a JSON list with the texts of every question, as
+    /// <see cref="Translator.TranslateInquiry"/> takes them. What is to be shown has the same form, or is null.
+    /// </summary>
+    async Task<object> Inquiry((string Thread, string Id) key, string text, JsonObject request, Options options, CancellationToken cancel)
+    {
+        if (replies.Get(key.Thread, key.Id, InquiryRole, text, options.Cache) is { } saved) return new { display = saved };
+        // An open question needs an answer now. One that is only read again may be older than the choice of another service.
+        if (request.Flag("open") != true && (request.Flag("recent") != true || options.Backend != "local")) return new { display = (string?)null };
+
+        var questions = JsonSerializer.Deserialize<string[][]>(text) ?? [];
+        if (questions.Any(texts => texts is not { Length: >= 2 } || texts.Contains(null))) throw new BridgeError("消息字段无效");
+        var translator = new Translator(options);
+        using var limit = options.Limit(cancel);
+        var translated = await Task.WhenAll(questions.Select(texts => translator.TranslateInquiry(texts, limit.Token)));
+        cancel.ThrowIfCancellationRequested();
+        var display = Json.Write(translated.Select(question => question.Texts));
+        var warning = translated.Select(question => question.Warning).FirstOrDefault(reason => reason != null);
+        if (warning == null) replies.Put(key.Thread, key.Id, InquiryRole, text, display, options.Cache);
+        return new { display, warning };
     }
 
     /// <summary>

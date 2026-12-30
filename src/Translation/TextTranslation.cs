@@ -7,12 +7,12 @@ namespace LinguaBridge;
 /// One text on its way through the model. It is taken apart into lines, translatable pieces and segments of a
 /// suitable length. Code, names and links never reach the model: a token such as [X1] takes their place.
 /// </summary>
-internal sealed class TextTranslation(Options options, Direction direction, CancellationToken cancel)
+/// <param name="context">What the text belongs to, see <see cref="SegmentTranslator.Translate"/>.</param>
+internal sealed class TextTranslation(SegmentTranslator model, Direction direction, CancellationToken cancel, string context = "")
 {
     const int MaxPieces = 16_000, MaxNesting = 6;
 
     readonly Language target = direction.Target;
-    readonly SegmentTranslator model = new(options, direction, cancel);
 
     internal async Task<string> Document(string text)
     {
@@ -144,7 +144,7 @@ internal sealed class TextTranslation(Options options, Direction direction, Canc
             var body = section.Trim();
             if (direction.AppliesTo(WithoutTokens(body)))
             {
-                var translated = await model.Translate(body);
+                var translated = await model.Translate(body, context);
                 // Chinese has no space after its punctuation, but the next translated sentence may need one.
                 if (end < text.Length && !target.IsCompact && !section.EndsWith(' ')) translated += ' ';
                 section = WithPaddingOf(section, translated);

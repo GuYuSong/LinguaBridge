@@ -12,7 +12,7 @@ internal sealed class FrontendRequests
         var operation = PanelRequests.Text(request, "op");
         var options = SettingsStore.Load();
         if (!options.Enabled && turns.IsActive) turns.Forget(); // Orca or the console menu has turned translation off.
-        if (operation is "send" or "user" or "reply") return await turns.Handle(operation, request, options, cancel);
+        if (operation is "send" or "user" or "reply" or "inquiry") return await turns.Handle(operation, request, options, cancel);
         if (operation == "prepare") return new { ready = await TranslationEngine.Wake(options) };
 
         var answer = await PanelRequests.Handle(request, options, cancel);

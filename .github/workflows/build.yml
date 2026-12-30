@@ -1,4 +1,4 @@
-# Builds every push and pull request. A tag such as v1.5.0 also publishes the result as a release.
+# Builds and tests every push and pull request. A tag such as v1.5.0 also publishes the result as a release.
 name: build
 
 on:
@@ -17,6 +17,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: ./build.ps1
+      - run: dotnet test tests
 
       - name: Package
         run: |

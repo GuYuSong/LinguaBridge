@@ -64,6 +64,7 @@ T3 Code 的翻译功能要改动它的界面文件，而这些文件每个版本
 ```powershell
 powershell -ExecutionPolicy RemoteSigned -File build.ps1      # 生成 bin\LinguaBridge.exe
 powershell -ExecutionPolicy RemoteSigned -File install.ps1    # 安装到 %LOCALAPPDATA%\LinguaBridge
+dotnet test tests                                             # 运行测试，不需要模型、T3 或 Orca
 ```
 
 | 目录 | 内容 |
@@ -71,9 +72,12 @@ powershell -ExecutionPolicy RemoteSigned -File install.ps1    # 安装到 %LOCAL
 | `src` | 主程序（C#）：翻译、模型、T3 和 Orca 的接入、命令行 |
 | `t3-frontend` | T3 中的面板和消息翻译，编译时嵌入主程序 |
 | `orca-plugin` | Orca 插件：面板、状态栏和后台 worker |
+| `tests` | 测试（MSTest），用模拟的翻译模型和临时文件夹运行，不会碰到已安装的程序和设置 |
 | `licenses` | 第三方许可 |
 
 两个面板向主程序发出相同的请求，由 `src/Panel/PanelRequests.cs` 处理。新功能应同时加到两边。
+
+`src/Translation` 中的规则容易顾此失彼：自己编的例句都能通过，换成真实文本仍会出错。`tests/file-names.txt` 是真实的文件名，大多来自公开项目，测试会把每一个放进几十种句子里检查。遇到处理错的文件名，请加进这份列表。
 
 修改 Orca 插件后，用 `orca plugin validate orca-plugin` 检查清单，用 `orca plugin types orca-plugin` 生成类型定义。`orca` 是 Orca 自带的命令行工具，位于它安装目录的 `resources\bin`。安装后还要运行 `orca plugin update local.lingua-bridge`，Orca 才会换用新版插件。
 

@@ -27,6 +27,28 @@ T3 Code 的翻译功能要改动它的界面文件，而这些文件每个版本
 
 ## 安装
 
+### 用 AI 安装
+
+把下面这段话发给能在本机运行命令的 AI 编程工具，例如 Codex 或 Claude Code。它会检查电脑、下载并安装，再带你在 T3 Code 或 Orca 中启用。以后更新也可以用这段话。
+
+```text
+请在这台电脑上安装或更新 LinguaBridge：https://github.com/GuYuSong/LinguaBridge
+
+1. 先阅读仓库中的 README.md 和 install.ps1，检查这台电脑是否符合 README 的要求。
+   不符合就告诉我缺什么，先不要安装。
+2. 从 Releases 下载最新的 LinguaBridge-版本号.zip，解压到临时文件夹。它需要 .NET 10 运行时（x64）。
+   如果还没有发布版本，就下载源码，改用 .NET 10 SDK（x64）。
+   缺少 .NET 时，用 winget 安装 Microsoft.DotNet.Runtime.10 或 Microsoft.DotNet.SDK.10。
+3. 在解压后的文件夹中运行下面的命令。不要运行“安装或更新.cmd”，它会停下来等待按键。
+   powershell -NoProfile -ExecutionPolicy RemoteSigned -File install.ps1 -AutoStartT3
+   首次安装要下载约 1.9 GB 的模型，请在后台运行并等它结束。中断后重新运行，会从中断处继续。
+4. 退出代码为 0 才算成功。失败时把错误信息原样告诉我，不要修改脚本，也不要跳过文件校验。
+5. 成功后删除下载的文件，再根据 README 一步步带我在 T3 Code 或 Orca 中启用翻译。
+   需要信任或批准的步骤由我自己确认，不要替我操作。
+```
+
+### 手动安装
+
 1. 安装 [.NET 10 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)（Windows x64），以及 T3 Code 或 Orca。
 2. 从 [Releases](../../releases) 下载 `LinguaBridge-版本号.zip`。解压前右键点它，打开 **属性**，勾选 **解除锁定**，否则 Windows 可能拒绝运行安装脚本。
 3. 解压后双击 **安装或更新.cmd**。首次安装会下载模型并校验文件。

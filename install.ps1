@@ -16,6 +16,11 @@ trap {
     exit 1
 }
 
+# AI tools start this script directly, because the .cmd file waits for a key. They read the output as UTF-8. If PowerShell 7 is
+# behind them, they also pass on its modules, which do not work in Windows PowerShell.
+if ($PSVersionTable.PSEdition -eq 'Desktop') { $env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath" }
+if ([Console]::IsOutputRedirected) { try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { } }
+
 # ---- 本版使用的推理程序和模型
 
 $llama = @{
@@ -103,9 +108,11 @@ function Receive-File([string[]]$Urls, [string]$Path, [string]$Sha256) {
     }
     $partial = "$Path.download"
     Assert-NoLink $partial
+    # The progress of a long download is only useful in a window.
+    $quiet = if ([Console]::IsErrorRedirected) { '--silent', '--show-error' }
     foreach ($url in $Urls) {
         Write-Host "正在从 $(([uri]$url).Host) 下载 $(Split-Path $Path -Leaf)"
-        & curl.exe --proto '=https' --proto-redir '=https' --location --fail --retry 2 --connect-timeout 20 `
+        & curl.exe @quiet --proto '=https' --proto-redir '=https' --location --fail --retry 2 --connect-timeout 20 `
             --speed-time 60 --speed-limit 2048 --continue-at - --output $partial $url
         $isComplete = $LASTEXITCODE -eq 0
         if (Test-Sha256 $partial $Sha256) { Move-Item -LiteralPath $partial -Destination $Path; return }

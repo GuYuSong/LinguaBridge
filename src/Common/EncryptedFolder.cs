@@ -7,7 +7,7 @@ namespace LinguaBridge;
 /// <param name="isCache">Whether files disappear after a week, or earlier when there are too many. All others stay for good.</param>
 internal sealed class EncryptedFolder(string path, string extension, bool isCache = false)
 {
-    const int KeyLength = 64, MaxFiles = 5000, MaxAttempts = 5;
+    const int KeyLength = 64, MaxFiles = 5000;
     const long MaxTotalSize = 64_000_000;
     static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
@@ -30,12 +30,12 @@ internal sealed class EncryptedFolder(string path, string extension, bool isCach
     /// <summary>Saves a text as the only one under its key.</summary>
     internal void Save(string key, string text)
     {
-        Retry(() => TextFile.Save(PathOf(key), Encrypt(key, text)));
+        TextFile.Save(PathOf(key), Encrypt(key, text));
         if (isCache && Random.Shared.Next(20) == 0) RemoveFiles(all: false);
     }
 
     /// <summary>Adds a text to those under its key. They are not written again.</summary>
-    internal void Add(string key, string text) => Retry(() =>
+    internal void Add(string key, string text) => TextFile.Retry(() =>
     {
         using var file = Open(key);
         Add(file, key, text);
@@ -61,7 +61,7 @@ internal sealed class EncryptedFolder(string path, string extension, bool isCach
     /// <summary>All texts under this key in the order they were added, without damaged ones.</summary>
     internal List<string> LoadAll(string key)
     {
-        try { return Retry(() => Lines(key)).Select(line => Decrypt(key, line)).OfType<string>().ToList(); }
+        try { return TextFile.Retry(() => Lines(key)).Select(line => Decrypt(key, line)).OfType<string>().ToList(); }
         catch { return []; }
     }
 
@@ -72,16 +72,6 @@ internal sealed class EncryptedFolder(string path, string extension, bool isCach
         // Its writer may change, replace or delete the file at any moment, and must not be kept from it.
         using var reader = new StreamReader(file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), TextFile.Utf8);
         return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    }
-
-    static void Retry(Action action) => Retry(() => { action(); return true; });
-
-    /// <summary>Another program can have a file open for a moment, for example to check it for viruses.</summary>
-    static T Retry<T>(Func<T> action)
-    {
-        for (var attempt = 1; ; attempt++)
-            try { return action(); }
-            catch when (attempt < MaxAttempts) { Thread.Sleep(50 << attempt); }
     }
 
     static string Encrypt(string key, string text) =>

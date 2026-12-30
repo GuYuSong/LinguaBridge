@@ -11,7 +11,7 @@ internal static class SettingsStore
         try
         {
             var options = File.Exists(file)
-                ? JsonSerializer.Deserialize<Options>(File.ReadAllText(file), Json.Editable) ?? throw new JsonException()
+                ? JsonSerializer.Deserialize<Options>(Read(file), Json.Editable) ?? throw new JsonException()
                 : new Options();
             file = Install.Languages;
             return (options with { Languages = LanguagePreferences.Load() }).Validate();
@@ -20,7 +20,14 @@ internal static class SettingsStore
         {
             throw new BridgeError($"{Path.GetFileName(file)} 格式错误，请检查第 {(error.LineNumber ?? 0) + 1} 行");
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new BridgeError($"{Path.GetFileName(file)} 正被其他程序使用，请稍后重试");
+        }
     }
+
+    /// <summary>An editor can have the file open for a moment.</summary>
+    internal static string Read(string file) => TextFile.Retry(() => File.ReadAllText(file));
 
     internal static void Save(Options options) =>
         TextFile.Save(Install.Settings, JsonSerializer.Serialize(options.Validate(), Json.Editable));

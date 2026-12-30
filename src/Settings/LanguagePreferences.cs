@@ -27,7 +27,7 @@ internal sealed record LanguagePreferences
 
     internal static LanguagePreferences Load() => !File.Exists(Install.Languages)
         ? new()
-        : JsonSerializer.Deserialize<LanguagePreferences>(File.ReadAllText(Install.Languages), Json.Editable)
+        : JsonSerializer.Deserialize<LanguagePreferences>(SettingsStore.Read(Install.Languages), Json.Editable)
             ?? throw new BridgeError("languages.json 内容无效");
 
     internal void Validate()

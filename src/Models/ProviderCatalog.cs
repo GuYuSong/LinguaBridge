@@ -3,11 +3,14 @@ using System.Text.Json.Nodes;
 
 namespace LinguaBridge;
 
-/// <summary>Turns the model lists of T3 and Orca into translation models.</summary>
+/// <summary>Turns the model lists of T3, Orca and Grok Build into translation models.</summary>
 internal static class ProviderCatalog
 {
     /// <summary>Orca's last list. It needs up to half a minute to ask every client for a new one.</summary>
-    static string StoredPath => Path.Combine(Install.Home, "orca-models.json");
+    static string OrcaPath => Path.Combine(Install.Home, "orca-models.json");
+
+    /// <summary>The last list of the client of Grok Build, which only exists after the user has connected it.</summary>
+    static string ClientPath => Path.Combine(Install.Home, "grok-models.json");
 
     static string Orca => Path.Combine(LocalPath.LocalAppData, "Programs", "Orca", "resources", "bin", "orca.exe");
 
@@ -54,16 +57,47 @@ internal static class ProviderCatalog
             ProviderProcess.Command(Orca, ["agent", "models", "--environment", "local", "--json"], Install.Home),
             "", "读取 Orca 模型失败，请确认 Orca 已打开", limit.Token);
         if (Json.Parse(answer)["result"] is not JsonArray providers) throw new BridgeError("没有收到 Orca 模型列表");
-        try { TextFile.Save(StoredPath, Json.Write(new { providers })); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* It is only read again sooner. */ }
+        Store(OrcaPath, new { providers });
         return FromOrca(providers, options);
     }
 
     /// <summary>What Orca has offered last time, or nothing.</summary>
-    internal static List<ModelProfile> StoredFromOrca(Options options)
+    internal static List<ModelProfile> StoredFromOrca(Options options) => FromOrca(Stored(OrcaPath, "providers"), options);
+
+    /// <summary>
+    /// Asks the client of Grok Build itself, so that T3 and Orca need not offer its models. The user may have to sign in to it
+    /// in the browser first, see <see cref="CursorClient"/>.
+    /// </summary>
+    internal static async Task<List<ModelProfile>> Connect(Options options, CancellationToken cancel)
     {
-        try { return FromOrca(Json.Parse(File.ReadAllText(StoredPath))["providers"] as JsonArray ?? [], options); }
+        var models = await CursorClient.Connect(cancel);
+        Store(ClientPath, new { models });
+        return FromClient(models, options);
+    }
+
+    /// <summary>What Grok Build has offered when it was connected, or nothing.</summary>
+    internal static List<ModelProfile> StoredFromClient(Options options) => FromClient(Stored(ClientPath, "models"), options);
+
+    static void Store(string path, object list)
+    {
+        try { TextFile.Save(path, Json.Write(list)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* It is only read again sooner. */ }
+    }
+
+    static JsonArray Stored(string path, string name)
+    {
+        try { return Json.Parse(File.ReadAllText(path))[name] as JsonArray ?? []; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return []; }
+    }
+
+    static List<ModelProfile> FromClient(JsonArray offered, Options options)
+    {
+        const string driver = "cursor";
+        var models = new List<ModelProfile>();
+        var route = HostModel.ConfigurationOf(null, options, driver);
+        Add(models, offered.OfType<JsonObject>(), "value", "name",
+            (slug, label) => new HostModel("client", "cursor-agent", driver, "Grok Build", slug, label, route));
+        return models.DistinctBy(model => model.Id).ToList();
     }
 
     static List<ModelProfile> FromOrca(JsonArray providers, Options options)

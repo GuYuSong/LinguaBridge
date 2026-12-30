@@ -18,8 +18,8 @@ export type Model = {
   backend: 'local' | 'openai' | 'host'
   ready: boolean
   reason: string | null
-  // Only set for a model that belongs to a provider in Orca or T3.
-  source: 'orca' | 't3' | null
+  // Only set for a model that belongs to a provider in Orca or T3, or that Grok Build has listed itself.
+  source: 'orca' | 't3' | 'client' | null
   instance: string | null
   driver: string | null
   provider: string | null
@@ -68,14 +68,15 @@ export type Originals = {
   shown: { id: string; question: string | null; sent: string; received: string; earlier: string; warning: string | null } | null
 }
 
-/** What can take longer than Orca waits for an answer: a person picks a file, or a model is tested. */
+/** What can take longer than Orca waits for an answer: a person picks a file or signs in, or a model is tested. */
 export type Job =
-  | { op: 'model'; id: string; allowApi: boolean; source?: 'orca' | 't3' }
+  | { op: 'model'; id: string; allowApi: boolean; source?: 'orca' | 't3' | 'client' }
+  | { op: 'connect' }
   | { op: 'local-model' }
   | { op: 'api-model'; url: string; model: string; keyEnv: string }
   | { op: 'agent'; id: string; reset: boolean }
 
-export type JobResult = { error?: string; status?: Status; agents?: Agent[] }
+export type JobResult = { error?: string; status?: Status; agents?: Agent[]; isConnected?: true }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -91,7 +92,7 @@ declare module 'orca' {
     settings: { input: { changes: Partial<Pick<Status, 'progress' | 'originals' | 'cache' | 'idle' | 'glossary'>>; pair?: string }; output: Status }
     clear: { input: { confirmed: true }; output: Status }
     startup: { input: { on: boolean }; output: Status }
-    catalog: { input: { source: 'orca' | 't3' }; output: Model[] }
+    catalog: { input: { source: 'orca' | 't3' | 'client' }; output: Model[] }
     doctor: { output: { ms: number } }
     preview: { input: { text: string; target: string; pair: string; modelId: string }; output: { text: string } }
     agents: { output: Agent[] }

@@ -39,6 +39,7 @@ const PROGRESS: Record<Job['op'], string> = {
   'model': '正在测试所选语言的双向翻译…',
   'api-model': '请确认接口，随后测试双向翻译…',
   'local-model': '请选择本机模型，随后进行双向自检…',
+  'connect': '正在连接 Grok Build。尚未登录时会打开浏览器，请在 3 分钟内完成登录…',
   'agent': '请选择原版 EXE…'
 }
 
@@ -60,6 +61,7 @@ async function finish(op: Job['op']) {
   if (result.error) throw new Error(result.error)
   if (result.agents) set(agents, result.agents)
   if (result.status) set(status, result.status)
+  if (result.isConnected) say('已连接 Grok Build，请选择翻译模型。')
   if (result.agents || result.status) say(op === 'agent' ? '已保存，新开的 Orca 会话生效。' : `已切换到 ${read(status)?.model}。`)
 }
 

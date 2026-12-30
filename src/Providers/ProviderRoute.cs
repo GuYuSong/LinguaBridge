@@ -7,14 +7,16 @@ namespace LinguaBridge;
 internal enum ClientKind { Codex, Claude, Cage, Antigravity, Grok, Cursor, Pi, DeepSeek }
 
 /// <summary>
-/// The program and account behind a chosen provider model. It is always looked up in the settings of T3 or Orca,
-/// never taken from a message, and an instance whose sign-in cannot be used safely is refused.
+/// The program and account behind a chosen provider model. It is always looked up in the settings of T3 or Orca, or on this
+/// computer, never taken from a message, and an instance whose sign-in cannot be used safely is refused.
 /// </summary>
 /// <param name="Client">The client to run.</param>
 /// <param name="Program">Its executable.</param>
 /// <param name="AccountFolder">The instance's own configuration folder, if it has one.</param>
 /// <param name="WorkFolder">A folder the client insists on. Otherwise an empty temporary one is used.</param>
-internal sealed partial record ProviderRoute(ClientKind Client, string Program, string? AccountFolder = null, string? WorkFolder = null)
+/// <param name="Script">What the executable has to run, if it is only Node.js.</param>
+internal sealed partial record ProviderRoute(
+    ClientKind Client, string Program, string? AccountFolder = null, string? WorkFolder = null, string? Script = null)
 {
     internal static bool IsCage(string? program) => LocalPath.IsNamed(program, "cage.exe");
 
@@ -23,7 +25,7 @@ internal sealed partial record ProviderRoute(ClientKind Client, string Program, 
         if (!model.IsValid) throw new BridgeError("请选择有效的供应商模型");
         var options = SettingsStore.Load();
         var isOrca = model.Source == "orca";
-        var instance = isOrca ? null : Instance(model);
+        var instance = model.Source == "t3" ? Instance(model) : null;
         if (model.Route != HostModel.ConfigurationOf(instance, options, model.Driver))
             throw new BridgeError("实例配置已变更，请重新测试翻译模型");
         if (instance?["environment"] is JsonObject { Count: > 0 } or JsonArray { Count: > 0 })
@@ -49,7 +51,7 @@ internal sealed partial record ProviderRoute(ClientKind Client, string Program, 
             case "grok":
                 return new(ClientKind.Grok, Find(command, "grok.exe"), account);
             case "cursor":
-                return new(ClientKind.Cursor, Find(command, "cursor-agent.exe", "agent.exe"), account);
+                return CursorClient.Find();
             case "pi":
                 return new(ClientKind.Pi, Find(command, "pi.exe"), account);
             case "dsh" when isOrca:
@@ -103,8 +105,7 @@ internal sealed partial record ProviderRoute(ClientKind Client, string Program, 
                 : throw new BridgeError("找不到该实例的原生命令，或命令不支持纯文本调用");
         return LocalPath.SearchFolders(
                 Path.Combine(LocalPath.Profile, ".local", "bin"), Path.Combine(LocalPath.LocalAppData, "agy", "bin"),
-                Path.Combine(LocalPath.Profile, ".grok", "bin"), Path.Combine(LocalPath.LocalAppData, "cursor-agent"),
-                Path.Combine(LocalPath.Profile, ".cursor", "bin"))
+                Path.Combine(LocalPath.Profile, ".grok", "bin"))
             .SelectMany(folder => names.Select(name => Path.Combine(folder, name))).FirstOrDefault(File.Exists)
             ?? throw new BridgeError($"未找到 {names[0]}");
     }

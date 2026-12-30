@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -8,8 +9,16 @@ internal sealed class AgentProvider : IProviderClient
 {
     const int MaxAnswer = 1024 * 1024;
 
+    /// <summary>The error of a client that nobody has signed in to.</summary>
+    const string SignInRequired = "-32000";
+
+    /// <summary>The modes in which a client changes nothing, the best one first. One for planning can answer with a plan instead.</summary>
+    static readonly string[] ReadOnlyModes = ["ask", "read-only", "plan"];
+
+    readonly ClientKind client;
     readonly string model;
     readonly DeepSeekFolder? deepSeek;
+    readonly CursorFolder? cursor;
     readonly ProviderConnection connection;
 
     /// <summary>The request that ends a session, if the client has one.</summary>
@@ -17,43 +26,65 @@ internal sealed class AgentProvider : IProviderClient
 
     internal AgentProvider(ProviderRoute route, string model)
     {
-        this.model = model;
-        if (route.Client == ClientKind.DeepSeek) deepSeek = new();
+        (client, this.model) = (route.Client, NameFor(route.Client, model));
+        if (client == ClientKind.DeepSeek) deepSeek = new();
+        var command = Command(route, deepSeek);
+        if (client == ClientKind.Cursor) cursor = new(Path.Combine(LocalPath.Profile, ".cursor"), command);
+        try { connection = new(command); }
+        catch
+        {
+            RemoveFolders();
+            throw;
+        }
+    }
+
+    internal AgentProvider(ClientKind client, string model, ProviderConnection connection) =>
+        (this.client, this.model, this.connection) = (client, NameFor(client, model), connection);
+
+    /// <summary>T3 has a name of its own for the automatic choice of Cursor.</summary>
+    static string NameFor(ClientKind client, string model) => client == ClientKind.Cursor && model == "auto" ? "default" : model;
+
+    internal static ProcessStartInfo Command(ProviderRoute route, DeepSeekFolder? deepSeek = null)
+    {
         var command = ProviderProcess.Command(route.Program, route.Client switch
         {
             ClientKind.DeepSeek => deepSeek!.Arguments(route.Program),
             ClientKind.Grok => ["agent", "stdio"],
+            ClientKind.Cursor => [.. route.Script == null ? (string[])[] : [route.Script], "--disable-auto-update", "acp"],
             _ => ["acp"]
         });
         if (route.Client == ClientKind.DeepSeek) command.Environment["ELECTRON_RUN_AS_NODE"] = "1";
         if (route.Client == ClientKind.Antigravity) command.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1";
         if (route.AccountFolder != null)
-            command.Environment[route.Client switch
-            {
-                ClientKind.Antigravity => "ANTIGRAVITY_DATA_DIR",
-                ClientKind.Grok => "GROK_HOME",
-                _ => "CURSOR_CONFIG_DIR"
-            }] = route.AccountFolder;
-        connection = new(command);
+            command.Environment[route.Client == ClientKind.Antigravity ? "ANTIGRAVITY_DATA_DIR" : "GROK_HOME"] = route.AccountFolder;
+        return command;
     }
 
     public bool IsOpen => connection.IsOpen;
 
+    /// <summary>Begins the conversation with a client. Returns what it is able to do.</summary>
+    internal static Task<JsonObject> Introduce(ProviderConnection connection, CancellationToken cancel) => connection.Call("initialize", new
+    {
+        protocolVersion = 1,
+        clientCapabilities = new
+        {
+            fs = new { readTextFile = false, writeTextFile = false }, terminal = false,
+            // Cursor otherwise has other names for its models than T3 and Orca, with the effort as a part of them.
+            _meta = new { parameterizedModelPicker = true }
+        },
+        clientInfo = new { name = "lingua-bridge", version = Install.Version }
+    }, cancel);
+
     public async Task Open(CancellationToken cancel)
     {
-        var answer = await connection.Call("initialize", new
-        {
-            protocolVersion = 1,
-            clientCapabilities = new { fs = new { readTextFile = false, writeTextFile = false }, terminal = false },
-            clientInfo = new { name = "lingua-bridge", version = Install.Version }
-        }, cancel);
+        var answer = await Introduce(connection, cancel);
         var abilities = answer["agentCapabilities"]?["sessionCapabilities"];
         ending = new[] { "delete", "close" }.FirstOrDefault(name => abilities?[name] != null);
     }
 
     public async Task<string> Ask(string prompt, CancellationToken cancel)
     {
-        var session = await connection.Call("session/new", new { cwd = connection.Folder, mcpServers = Array.Empty<object>() }, cancel);
+        var session = await NewSession(cancel);
         var sessionId = session.Text("sessionId") ?? throw new BridgeError("无法启动翻译会话");
         using var conversation = connection.Follow(sessionId);
         try
@@ -68,6 +99,15 @@ internal sealed class AgentProvider : IProviderClient
             throw;
         }
         finally { _ = End(sessionId); }
+    }
+
+    async Task<JsonObject> NewSession(CancellationToken cancel)
+    {
+        try { return await connection.Call("session/new", new { cwd = connection.Folder, mcpServers = Array.Empty<object>() }, cancel); }
+        catch (ProviderRefusal refusal) when (client == ClientKind.Cursor && refusal.Code == SignInRequired)
+        {
+            throw new BridgeError(CursorClient.SignInMissing);
+        }
     }
 
     async Task<string> Answer(ProviderConnection.Conversation conversation, string sessionId, string prompt, CancellationToken cancel)
@@ -98,8 +138,8 @@ internal sealed class AgentProvider : IProviderClient
 
     async Task UseReadOnlyMode(JsonObject session, string sessionId, CancellationToken cancel)
     {
-        var modes = (session["modes"]?["availableModes"] as JsonArray)?.Select(mode => mode.Text("id"));
-        if (modes?.FirstOrDefault(id => id is "ask" or "read-only" or "plan") is { } modeId)
+        var offered = (session["modes"]?["availableModes"] as JsonArray ?? []).Select(mode => mode.Text("id")).ToList();
+        if (ReadOnlyModes.FirstOrDefault(offered.Contains) is { } modeId)
             await connection.Call("session/set_mode", new { sessionId, modeId }, cancel);
     }
 
@@ -115,11 +155,14 @@ internal sealed class AgentProvider : IProviderClient
 
     async Task UseLeastEffort(JsonArray? options, string sessionId, CancellationToken cancel)
     {
-        if (options?.FirstOrDefault(option => option.Text("category") == "thought_level") is not { } choice) return;
-        // The values can be arranged in groups.
-        var values = (choice["options"] as JsonArray ?? [])
-            .SelectMany(entry => entry?["options"] is JsonArray group ? group.AsEnumerable() : [entry]).Select(entry => entry.Text("value"));
-        if (ProviderServer.LeastEffort(values) is { } effort) await Set(options, choice, effort, sessionId, cancel);
+        // Some models have a switch for thinking besides their effort.
+        foreach (var choice in (options ?? []).OfType<JsonObject>().Where(option => option.Text("category") == "thought_level"))
+        {
+            // The values can be arranged in groups.
+            var values = (choice["options"] as JsonArray ?? [])
+                .SelectMany(entry => entry?["options"] is JsonArray group ? group.AsEnumerable() : [entry]).Select(entry => entry.Text("value"));
+            if (ProviderServer.LeastEffort(values) is { } effort) await Set(options, choice, effort, sessionId, cancel);
+        }
     }
 
     async Task<JsonArray?> Set(JsonArray? options, JsonNode choice, string value, string sessionId, CancellationToken cancel)
@@ -132,6 +175,12 @@ internal sealed class AgentProvider : IProviderClient
     public void Dispose()
     {
         connection.Dispose();
+        RemoveFolders();
+    }
+
+    void RemoveFolders()
+    {
         deepSeek?.Dispose();
+        cursor?.Dispose();
     }
 }

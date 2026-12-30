@@ -13,6 +13,7 @@ export class ModelsPage {
     this.isAdding = false
     this.catalog = [] // models of the providers in T3
     this.orca = [] // models that Orca has listed last
+    this.grok = [] // models that Grok Build has listed when it was connected
     this.request = 0
     this.query = ''
     this.source = '' // the provider the list is limited to
@@ -26,9 +27,10 @@ export class ModelsPage {
     if (!panel.isOnline) return
     const providers = getProviders()
     try {
-      const lists = await Promise.all([providers.length ? api({ op: 'catalog', providers }) : [], api({ op: 'catalog', source: 'orca', stored: true })])
+      const lists = await Promise.all([providers.length ? api({ op: 'catalog', providers }) : [],
+        api({ op: 'catalog', source: 'orca', stored: true }), api({ op: 'catalog', source: 'client' })])
       if (request !== this.request || !panel.dialog.isConnected) return
-      ;[this.catalog, this.orca] = lists
+      ;[this.catalog, this.orca, this.grok] = lists
       if (panel.page === 'models' && !this.isAdding && !panel.languages.isOpen) this.update()
     } catch (error) {
       if (panel.page === 'models' && request === this.request) panel.say(error.message, true)
@@ -46,16 +48,29 @@ export class ModelsPage {
     })
   }
 
+  /** The client of Grok Build has a sign-in of its own. If that is missing, the service opens the browser for it. */
+  connectGrok() {
+    return this.panel.run('正在连接 Grok Build。尚未登录时会打开浏览器，请在 3 分钟内完成登录…', async () => {
+      this.grok = await api({ op: 'connect' })
+      this.isAdding = false
+      this.query = ''
+      this.source = this.grok[0].source + '|' + this.grok[0].instance
+      this.panel.render()
+      this.panel.say('已连接 Grok Build，请选择翻译模型。')
+    })
+  }
+
   get current() { return this.panel.status.models.find(model => model.id === this.panel.status.modelId) }
 
   /**
-   * All models to choose from. Of those in Orca, these are the ones that T3 does not have itself. The current one stays
-   * listed even if its provider no longer offers it.
+   * All models to choose from. Of those in Grok Build and Orca, these are the ones that T3 does not have itself. The
+   * current one stays listed even if its provider no longer offers it.
    */
   models() {
     const { current } = this
     const all = [...this.panel.status.models.filter(model => !model.source), ...this.catalog]
-    all.push(...this.orca.filter(model => model.ready && !all.some(other => other.ready && isSame(model, other))))
+    for (const list of [this.grok, this.orca])
+      all.push(...list.filter(model => model.ready && !all.some(other => other.ready && isSame(model, other))))
     if (current?.source && !all.some(model => isSame(model, current)))
       all.push({ ...current, ready: false, reason: current.reason || (current.source === 'orca' ? '来自 Orca' : '当前列表未提供此模型') })
     return all
@@ -176,7 +191,7 @@ export class ModelsPage {
     }
     const isExternal = chosen.backend !== 'local'
     const apply = panel.button(isExternal ? '允许发送并测试切换' : '测试并切换', () => this.activate({
-      op: 'model', id: chosen.id, allowApi: isExternal, ...chosen.source && (chosen.source === 'orca' ? { source: 'orca' } : { providers: getProviders() })
+      op: 'model', id: chosen.id, allowApi: isExternal, ...chosen.source && (chosen.source === 't3' ? { providers: getProviders() } : { source: chosen.source })
     }))
     apply.disabled = !chosen.ready
     decision.append(
@@ -197,7 +212,9 @@ export class ModelsPage {
         op: 'api-model', url: url.value.trim(), model: model.value.trim(), keyEnv: key.value.trim()
       }))))
     body.append(row('添加翻译模型', panel.button('返回', () => this.toggleAdd(false), 'cb-link')),
-      row('本机模型', panel.button('选择 GGUF 文件', () => this.activate({ op: 'local-model' }), 'cb-copy'), '仅选择可信的模型文件。'), form)
+      row('本机模型', panel.button('选择 GGUF 文件', () => this.activate({ op: 'local-model' }), 'cb-copy'), '仅选择可信的模型文件。'),
+      row('Grok Build', panel.button('连接', () => this.connectGrok(), 'cb-copy'),
+        '使用命令行客户端 cursor-agent。它需要单独登录一次，不能沿用桌面版或 T3 的登录。'), form)
   }
 
   /** The service tests the model in both directions and only then switches to it. */

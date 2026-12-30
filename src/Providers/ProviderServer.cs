@@ -3,7 +3,12 @@ using System.Diagnostics;
 namespace LinguaBridge;
 
 /// <summary>The provider has received a request and does not carry it out, for example because of a limit.</summary>
-internal sealed class ProviderRefusal(string message) : BridgeError(message);
+/// <param name="message">What the user gets to know.</param>
+/// <param name="code">The number of the error in the protocol of the client, if it has one.</param>
+internal sealed class ProviderRefusal(string message, string? code = null) : BridgeError(message)
+{
+    internal string? Code => code;
+}
 
 /// <summary>A provider's client that is open. Every request is a conversation of its own, without any history.</summary>
 internal interface IProviderClient : IDisposable
@@ -31,7 +36,7 @@ internal sealed class ProviderServer : IModelServer
         "Return only a JSON object with a translations array of strings, one single-line translation per request, in the same order.";
 
     /// <summary>The names for thinking as little as possible. A sentence needs none to be translated, and it takes most of the time.</summary>
-    static readonly string[] LeastEfforts = ["off", "none", "minimal", "low"];
+    static readonly string[] LeastEfforts = ["off", "none", "false", "minimal", "low"];
 
     /// <summary>A client that has not answered for so long is not used again.</summary>
     static readonly TimeSpan Patience = TimeSpan.FromSeconds(30), OpenLimit = TimeSpan.FromSeconds(60);
@@ -50,10 +55,10 @@ internal sealed class ProviderServer : IModelServer
     internal static string? LeastEffort(IEnumerable<string?> offered) => LeastEfforts.FirstOrDefault(offered.Contains);
 
     /// <summary>What a provider says about a failure is meant for its users, and often tells what to do.</summary>
-    internal static ProviderRefusal Refusal(string? reason)
+    internal static ProviderRefusal Refusal(string? reason, string? code = null)
     {
         reason = new string((reason ?? "").Select(letter => char.IsControl(letter) ? ' ' : letter).ToArray()).Trim();
-        return new("模型请求失败" + (reason.Length == 0 ? "，请检查当前账号、模型权限和客户端版本" : "：" + (reason.Length <= 400 ? reason : reason[..400] + "…")));
+        return new("模型请求失败" + (reason.Length == 0 ? "，请检查当前账号、模型权限和客户端版本" : "：" + (reason.Length <= 400 ? reason : reason[..400] + "…")), code);
     }
 
     public async Task<string> Complete(ModelQuery query, CancellationToken cancel)

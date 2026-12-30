@@ -17,21 +17,29 @@ internal sealed class ProviderConnection : IDisposable
     /// <summary>Something that has happened in a conversation.</summary>
     internal readonly record struct Notice(string Method, JsonNode? Parameters);
 
-    readonly ProviderProcess process;
+    readonly ProviderProcess? process;
+    readonly TextReader output;
+    readonly TextWriter input;
     readonly SemaphoreSlim writing = new(1);
     readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> calls = new();
     readonly ConcurrentDictionary<string, Conversation> conversations = new();
     volatile bool isOpen = true;
     int lastId;
 
-    internal ProviderConnection(ProcessStartInfo command)
+    internal ProviderConnection(ProcessStartInfo command, bool freeDescendants = false) : this(new ProviderProcess(command, freeDescendants)) { }
+
+    ProviderConnection(ProviderProcess process) : this(process.Output, process.Input, process.Folder) => this.process = process;
+
+    internal ProviderConnection(TextReader output, TextWriter input, string folder)
     {
-        process = new(command);
+        (this.output, this.input, Folder) = (output, input, folder);
         _ = Listen();
     }
 
     internal bool IsOpen => isOpen;
-    internal string Folder => process.Folder;
+
+    /// <summary>Where the client runs.</summary>
+    internal string Folder { get; }
 
     /// <summary>The notices of one thread or session, in the order they arrive.</summary>
     internal sealed class Conversation(ProviderConnection connection, string name) : IDisposable
@@ -52,7 +60,7 @@ internal sealed class ProviderConnection : IDisposable
     {
         try
         {
-            while (await process.Output.ReadLineAsync() is { Length: <= ProviderProcess.MaxOutput } line)
+            while (await output.ReadLineAsync(CancellationToken.None) is { Length: <= ProviderProcess.MaxOutput } line)
                 if (!string.IsNullOrWhiteSpace(line)) Receive(Json.Parse(line));
         }
         catch { /* It was closed, or has said something that is not part of the protocol. */ }
@@ -101,7 +109,8 @@ internal sealed class ProviderConnection : IDisposable
             if (!isOpen) throw new ClientEnded();
             await Write(new { jsonrpc = "2.0", id, method, @params = parameters }).WaitAsync(cancel);
             var message = await answer.Task.WaitAsync(cancel);
-            if (message["error"] is { } error) throw ProviderServer.Refusal(error["data"].Text("details") ?? error.Text("message"));
+            if (message["error"] is { } error)
+                throw ProviderServer.Refusal(error["data"].Text("details") ?? error.Text("message"), error["code"]?.ToString());
             return message["result"] as JsonObject ?? new();
         }
         finally { calls.TryRemove(id.ToString(), out _); }
@@ -116,12 +125,12 @@ internal sealed class ProviderConnection : IDisposable
         await writing.WaitAsync();
         try
         {
-            await process.Input.WriteLineAsync(Json.Write(message));
-            await process.Input.FlushAsync();
+            await input.WriteLineAsync(Json.Write(message));
+            await input.FlushAsync();
         }
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { throw new ClientEnded(); }
         finally { writing.Release(); }
     }
 
-    public void Dispose() => process.Dispose();
+    public void Dispose() => process?.Dispose();
 }

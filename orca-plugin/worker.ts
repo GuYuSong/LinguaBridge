@@ -187,7 +187,7 @@ export default function activate(orca: OrcaWorkerApi) {
   orca.panels.handle('start', request => {
     if (job) throw new Error('请先完成正在进行的操作')
     const result = ask<Status & JobResult['agents']>(request).then(
-      answer => Array.isArray(answer) ? { agents: answer } : { status: answer },
+      (answer): JobResult => request.op === 'connect' ? { isConnected: true } : Array.isArray(answer) ? { agents: answer } : { status: answer },
       error => ({ error: error.message }))
     job = { op: request.op, result }
     return null

@@ -16,6 +16,8 @@ const catalog = atom<Model[] | null>(null)
 const lastCatalog = atom<Model[]>('catalog', [], { persist: 'plugin' })
 /** The models of the providers in T3. */
 const t3Catalog = atom<Model[]>([])
+/** The models that Grok Build has listed when it was connected. */
+const grokCatalog = atom<Model[]>([])
 const catalogNote = atom('')
 /** The model that is about to be chosen, or empty. */
 const selected = atom('')
@@ -27,6 +29,7 @@ const form = atom({ url: '', model: '', keyEnv: 'LINGUABRIDGE_API_KEY' })
 let search = 0
 export async function loadCatalog() {
   void plugin.request('catalog', { source: 't3' }).then(found => set(t3Catalog, found), () => {}) // Without T3, there are none.
+  void plugin.request('catalog', { source: 'client' }).then(found => set(grokCatalog, found), () => {})
   const current = ++search
   set(catalogNote, '正在读取 Orca 模型…')
   let found: Model[] | undefined
@@ -46,12 +49,13 @@ const isSame = (one: Model, other?: Model) => one.id === other?.id || !!one.acco
 const currentModel = ({ models, modelId }: Status) => models.find(model => model.id === modelId)
 
 /**
- * All models to choose from. Of those in T3, these are the ones that Orca does not have itself. The current one stays
- * listed even if its provider no longer offers it.
+ * All models to choose from. Of those in Grok Build and T3, these are the ones that Orca does not have itself. The current
+ * one stays listed even if its provider no longer offers it.
  */
 function allModels(status: Status) {
   const all = [...status.models.filter(model => !model.source), ...read(catalog) ?? read(lastCatalog)]
-  all.push(...read(t3Catalog).filter(model => model.ready && !all.some(other => other.ready && isSame(model, other))))
+  for (const list of [read(grokCatalog), read(t3Catalog)])
+    all.push(...list.filter(model => model.ready && !all.some(other => other.ready && isSame(model, other))))
   const current = currentModel(status)
   if (current?.source && !all.some(model => isSame(model, current)))
     all.push({ ...current, ready: false, reason: current.reason ?? (current.source === 't3' ? '来自 T3' : '当前列表未提供此模型') })
@@ -179,6 +183,15 @@ function AddModel() {
     set(isAddingModel, false)
     resetSearch()
   }
+  /** The client of Grok Build has a sign-in of its own. If that is missing, LinguaBridge.exe opens the browser for it. */
+  const connectGrok = async () => {
+    if (!await work({ op: 'connect' })) return
+    const found = await plugin.request('catalog', { source: 'client' }).catch(() => [])
+    set(grokCatalog, found)
+    set(isAddingModel, false)
+    resetSearch()
+    if (found.length) set(provider, found[0].source + '|' + found[0].instance)
+  }
   return (
     <Stack gap="md">
       <Row justify="between">
@@ -188,6 +201,10 @@ function AddModel() {
       <Stack gap="xs">
         <Button icon="file" disabled={isBusy} onPress={() => add({ op: 'local-model' })}>选择 GGUF 文件</Button>
         <Text size="xs" muted>本机模型。仅选择可信的模型文件。</Text>
+      </Stack>
+      <Stack gap="xs">
+        <Button disabled={isBusy} onPress={connectGrok}>连接 Grok Build</Button>
+        <Text size="xs" muted>使用命令行客户端 cursor-agent。它需要单独登录一次，不能沿用桌面版或 T3 的登录。</Text>
       </Stack>
       <Stack gap="sm">
         <Text weight="medium">兼容 OpenAI 的接口</Text>

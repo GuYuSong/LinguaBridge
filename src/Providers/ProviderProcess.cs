@@ -21,7 +21,9 @@ internal sealed class ProviderProcess : IDisposable
     /// <summary>Where it runs. Without a folder in the command, that is an empty one, so that it finds no project, instructions or files.</summary>
     internal string Folder { get; }
 
-    internal ProviderProcess(ProcessStartInfo command)
+    /// <param name="command">The client to start.</param>
+    /// <param name="freeDescendants">Programs started by the client may outlive it.</param>
+    internal ProviderProcess(ProcessStartInfo command, bool freeDescendants = false)
     {
         ownsFolder = command.WorkingDirectory == "";
         if (ownsFolder) command.WorkingDirectory = Directory.CreateTempSubdirectory("LinguaBridge-Translate-").FullName;
@@ -32,7 +34,7 @@ internal sealed class ProviderProcess : IDisposable
             RemoveFolder();
             throw;
         }
-        job = ProcessJob.Attach(process);
+        job = ProcessJob.Attach(process, freeDescendants);
         process.StandardInput.NewLine = "\n";
         // Error output can contain account details, so it is read but not kept.
         _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);

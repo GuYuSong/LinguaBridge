@@ -16,7 +16,9 @@ internal static class PanelRequests
             case "status":
                 return Status(options);
             case "catalog":
-                return (await Catalog(request, options, cancel)).Select(model => model.Describe(fromCatalog: true));
+                return Describe(await Catalog(request, options, cancel));
+            case "connect":
+                return Describe(await ProviderCatalog.Connect(options, cancel));
             case "model":
                 var chosen = await ModelFor(request, options, cancel);
                 return Status(await chosen.Activate(options, request.Flag("allowApi") == true, cancel));
@@ -53,6 +55,8 @@ internal static class PanelRequests
             ? value
             : throw new BridgeError("消息字段无效");
 
+    static IEnumerable<object> Describe(IEnumerable<ModelProfile> catalog) => catalog.Select(model => model.Describe(fromCatalog: true));
+
     static object Status(Options options)
     {
         var model = ModelProfile.Current(options);
@@ -70,11 +74,15 @@ internal static class PanelRequests
         };
     }
 
-    /// <summary>The models that T3 or Orca offers. T3's window sends its list, and Orca is asked for its own, unless the stored one is enough.</summary>
+    /// <summary>
+    /// The models that T3 or Orca offers, or that Grok Build has offered when it was connected. T3's window sends its list, and
+    /// Orca is asked for its own, unless the stored one is enough.
+    /// </summary>
     static async Task<List<ModelProfile>> Catalog(JsonObject request, Options options, CancellationToken cancel) => request.Text("source") switch
     {
         "orca" when request.Flag("stored") == true => ProviderCatalog.StoredFromOrca(options),
         "orca" => await ProviderCatalog.FromOrca(options, cancel),
+        "client" => ProviderCatalog.StoredFromClient(options),
         "t3" => ProviderCatalog.FromT3(T3Settings.StoredProviders(), options),
         _ => ProviderCatalog.FromT3(request["providers"] as JsonArray ?? throw new BridgeError("请刷新供应商模型列表"), options)
     };

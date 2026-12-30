@@ -5,8 +5,8 @@ namespace LinguaBridge;
 /// <summary>
 /// A model that belongs to a provider in T3 or Orca. Only its identity is stored. Sign-in and commands stay with the provider.
 /// </summary>
-/// <param name="Source">"t3" or "orca".</param>
-/// <param name="Instance">The provider instance in that program.</param>
+/// <param name="Source">"t3" or "orca", or "client" when the provider's client has listed it itself.</param>
+/// <param name="Instance">The provider instance in that program, or the client.</param>
 /// <param name="Driver">The kind of client behind it.</param>
 /// <param name="Provider">The display name of the provider.</param>
 /// <param name="Slug">The model ID the client understands.</param>
@@ -20,7 +20,7 @@ internal sealed record HostModel(string Source, string Instance, string Driver, 
     /// <summary>Whether its client can only answer one request, see <see cref="ClaudeProvider"/> and <see cref="PiProvider"/>.</summary>
     internal bool NeedsProcess => Driver is "claudeAgent" or "claude" or "cage" or "pi";
 
-    internal bool IsValid => Source is "t3" or "orca" && IsText(Instance, 256) && IsText(Driver, 80)
+    internal bool IsValid => Source is "t3" or "orca" or "client" && IsText(Instance, 256) && IsText(Driver, 80)
         && IsText(Provider, 180) && IsText(Slug, 512) && IsText(Name, 256) && Slug[0] != '-' && Slug == Slug.Trim()
         && Route is { Length: 24 } && Route.All(Uri.IsHexDigit);
 

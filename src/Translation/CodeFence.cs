@@ -13,10 +13,11 @@ internal struct CodeFence
         var match = TextPatterns.Fence.Match(line);
         if (opening == null)
         {
-            if (match.Success) opening = match.Groups[1].Value;
+            if (match.Success) opening = match.Groups["signs"].Value;
             return match.Success;
         }
-        if (match.Success && match.Groups[1].Value.StartsWith(opening, StringComparison.Ordinal) && line[match.Length..].Trim().Length == 0)
+        if (match.Success && !match.Groups["bullet"].Success && match.Groups["signs"].Value.StartsWith(opening, StringComparison.Ordinal)
+            && line[match.Length..].Trim().Length == 0)
             opening = null;
         return true;
     }

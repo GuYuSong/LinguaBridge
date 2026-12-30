@@ -225,8 +225,9 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
         List<JsonObject> parts = plain != null ? [plain]
             : (prompt as JsonArray)?.OfType<JsonObject>().Where(part => part.Text("type") == "text" && part.Text("text") != null).ToList() ?? [];
         var options = SettingsStore.Load();
-        // Commands of the tool and messages the client generates by itself are not the user's words.
-        if (parts.FirstOrDefault().Text("text") is { } first && (first.TrimStart().StartsWith('/')
+        // Messages the client generates by itself are not the user's words. Neither is a mere command of the tool, and Orca sends
+        // some of its own to read their output. With words behind it, a command is a question like any other.
+        if (parts.FirstOrDefault().Text("text") is { } first && (first.TrimStart().StartsWith('/') && !options.Languages.ToAi.AppliesTo(first)
                 || first.StartsWith(Reminder, StringComparison.Ordinal) || first.EndsWith(Prediction, StringComparison.Ordinal)))
             options = options with { Mode = "off" };
         var turn = new Turn(options, Originals, closing);

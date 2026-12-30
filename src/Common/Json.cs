@@ -65,6 +65,19 @@ internal static partial class Json
         catch (JsonException) { return false; }
     }
 
+    /// <summary>False as soon as an unfinished text cannot become a JSON object or array any more, whatever follows.</summary>
+    internal static bool MayBecomeDocument(string text)
+    {
+        if (text.AsSpan().TrimStart() is not ['{' or '[', ..]) return false;
+        var reader = new Utf8JsonReader(TextFile.Utf8.GetBytes(text), isFinalBlock: false, default);
+        try
+        {
+            while (reader.Read()) { }
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
     internal static string? Text(this JsonNode? node, string name) =>
         node is JsonObject item && item[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 

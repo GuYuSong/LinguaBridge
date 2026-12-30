@@ -17,7 +17,7 @@ internal sealed record LanguagePreferences
     string SwappedPair => AiLanguage + ":" + MyLanguage;
 
     internal Direction ToAi => new(Ai, Mine, IsPrompt: true);
-    internal Direction ToMe => new(Mine, Ai);
+    internal Direction ToMe => new(Mine, Ai, IsAnswer: true);
 
     /// <summary>The key of the active glossary. Swapping the two languages keeps the same glossary in the same order.</summary>
     internal string GlossaryPair => SwappedPair == DefaultGlossary || Glossaries.ContainsKey(SwappedPair) ? SwappedPair : Pair;

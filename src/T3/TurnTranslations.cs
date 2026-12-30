@@ -61,7 +61,7 @@ internal sealed class TurnTranslations
         var sent = text;
         // It gets its own words back, unless its language was changed since.
         if (suggestion != null && options.Languages.Ai.AppearsIn(suggestion)) sent = suggestion;
-        else if (options.Languages.ToAi.AppliesTo(text) && !text.TrimStart().StartsWith('/')) // Commands of the AI tool stay as they are.
+        else if (options.Languages.ToAi.AppliesTo(text))
         {
             using var limit = options.Limit(cancel);
             sent = await new Translator(options).TranslatePrompt(text, limit.Token);

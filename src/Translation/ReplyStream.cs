@@ -98,8 +98,8 @@ internal sealed class ReplyStream(Translator translator)
     /// <summary>How much of an unfinished answer can be translated already.</summary>
     static int Boundary(string text)
     {
-        // This may become a JSON document, which is only recognizable, and then left alone, as a whole.
-        if (text.AsSpan().TrimStart() is ['{' or '[', ..]) return 0;
+        // A JSON document is only recognizable, and then left alone, as a whole.
+        if (Json.MayBecomeDocument(text)) return 0;
         var complete = 0;
         var fence = new CodeFence();
         for (int start = 0, end; (end = text.IndexOf('\n', start)) >= 0; start = end + 1)
@@ -108,6 +108,7 @@ internal sealed class ReplyStream(Translator translator)
             if (!fence.IsOpen) complete = end + 1;
         }
         if (complete > 0 || fence.IsOpen || text.Length < 100 || text.AsSpan().ContainsAny('`', '[') || text.Contains("**")) return complete;
+        if (text.AsSpan().TrimStart() is ['|', ..]) return 0; // The row of a table is only recognizable as a whole.
 
         // One long line ends after a sentence. The next one must have begun, or this could be a decimal, an address or a file name.
         for (var i = 45; i + 2 < text.Length; i++)

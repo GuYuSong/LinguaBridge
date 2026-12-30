@@ -8,8 +8,6 @@ internal sealed class SegmentTranslator(Options options, Direction direction, Ca
     /// <summary>Limits the requests of all chats in this process together.</summary>
     static readonly SemaphoreSlim Slots = new(3);
 
-    const string Months = "JanFebMarAprMayJunJulAugSepOctNovDec";
-
     /// <summary>The default model tends to leave these words of a test report untranslated.</summary>
     static readonly (string English, string Chinese)[] TestResults = [("passed", "通过"), ("failed", "失败"), ("skipped", "跳过")];
 
@@ -27,7 +25,8 @@ internal sealed class SegmentTranslator(Options options, Direction direction, Ca
         // Any model can also take words from the context into its answer.
         if ((batch != null || context != "") && (ProblemIn(text, answer) != null || !Tokens(text).SequenceEqual(Tokens(answer))))
             answer = await Ask(text, hints, "");
-        return ProblemIn(text, answer) is { } problem ? throw new BridgeError(problem) : answer;
+        if (ProblemIn(text, answer) is not { } problem) return answer;
+        return direction.IsAnswer ? text : throw new BridgeError(problem);
     }
 
     Task<string> Ask(string text, string hints, string context) => batch != null
@@ -87,30 +86,36 @@ internal sealed class SegmentTranslator(Options options, Direction direction, Ca
             || TextPatterns.ControlToken.IsMatch(answer) || PromptReferences.HasMarker(answer)
             || TextPatterns.Repetition.IsMatch(result) && !TextPatterns.Repetition.IsMatch(source))
             return "译文结构异常";
-        if ((direction.IsPrompt || target.Code == "mn") && !target.AppearsIn(result))
+        // "一百零五个" can become a plain "105".
+        if ((direction.IsPrompt || target.Code == "mn") && !target.AppearsIn(result) && (TextPatterns.Letter.IsMatch(result) || !TextPatterns.Number.IsMatch(result)))
             return $"未获得{target.Name}译文，请先预览或关闭翻译后直发";
-        if (target.Code == "en" && TextPatterns.Prohibition.IsMatch(text)
+        if (target.Code == "en" && IsProhibition(text, answer)
             && (!TextPatterns.Negation.IsMatch(answer) || TextPatterns.DoubleNegation.IsMatch(answer)))
             return "译文中的否定指令可能有误，请先预览或关闭翻译后直发";
         return HasSameNumbers(source, result) ? null : "译文中的数字发生变化，请检查后重试或关闭翻译后直发";
     }
 
-    /// <summary>A number that only one of the texts contains must have a name in the other one: "3 May" is "5月3日".</summary>
-    static bool HasSameNumbers(string source, string result)
+    /// <summary>"这个类别改" can mean "do not change this class" and "this category". The translation tells which one it is.</summary>
+    static bool IsProhibition(string text, string answer) =>
+        TextPatterns.Prohibition.IsMatch(text) && !(text.Contains("类别") && answer.Contains("categor", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A number that only one of the texts contains must have a name in the other one: "3 May" is "5月3日", and "一百" is "100".</summary>
+    bool HasSameNumbers(string source, string result)
     {
         var missing = Numbers(source);
         var added = Numbers(result).FindAll(number => !missing.Remove(number));
-        return missing.TrueForAll(NamedNumbers(result).Remove) && added.TrueForAll(NamedNumbers(source).Remove);
+        return missing.TrueForAll(NumberWords.In(result).Remove)
+            && (!NumberWords.AreKnownIn(direction.Source) || added.TrueForAll(NumberWords.In(source).Remove));
     }
 
-    /// <summary>Some languages have digits of their own, and Chinese text can contain wide ones.</summary>
-    static List<string> Numbers(string text) => TextPatterns.Number.Matches(text)
-        .Select(number => string.Concat(number.Value.Select(sign => char.IsDigit(sign) ? (char)('0' + (int)char.GetNumericValue(sign)) : sign)))
-        .ToList();
-
-    static List<string> NamedNumbers(string text) => TextPatterns.NamedNumber.Matches(text)
-        .Select(name => name.Groups["ordinal"] is { Success: true } ordinal ? ordinal.Value : (Months.IndexOf(name.Value[..3], StringComparison.Ordinal) / 3 + 1).ToString())
-        .ToList();
+    /// <summary>All numbers in digits. One with several points, such as a version, has no value that could be compared.</summary>
+    static List<string> Numbers(string text)
+    {
+        var amounts = new List<decimal>();
+        text = Amount.TakeFrom(text, amounts);
+        return [.. amounts.Select(Amount.Plain), .. TextPatterns.Number.Matches(text).Select(number =>
+            number.Length > 20 || number.Value.Count(sign => sign == '.') > 1 ? number.Value : Amount.Plain(Amount.Parse(number.Value)))];
+    }
 
     static IEnumerable<string> Tokens(string text) =>
         TextPatterns.Token.Matches(text).Select(token => token.Value).Order(StringComparer.Ordinal);

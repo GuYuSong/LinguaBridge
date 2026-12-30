@@ -9,7 +9,17 @@ internal sealed class Translator(Options options)
 
     internal Options Options => options;
 
-    internal Task<string> TranslatePrompt(string text, CancellationToken cancel) => Translate(text, options.Languages.ToAi, cancel);
+    /// <summary>Translates what the user has written for the AI. If it begins with a command of the AI tool, that stays as it is.</summary>
+    internal async Task<string> TranslatePrompt(string text, CancellationToken cancel)
+    {
+        var direction = options.Languages.ToAi;
+        if (!direction.AppliesTo(text)) return text;
+        if (TextPatterns.Command.Match(text) is { Success: true } command)
+            return command.Groups["title"].Success ? text : command.Value + await Translate(text[command.Length..], direction, cancel);
+        return TextPatterns.WholeQuote.Match(text) is { Success: true } quote
+            ? quote.Groups["before"].Value + await Translate(quote.Groups["words"].Value, direction, cancel) + quote.Groups["after"].Value
+            : await Translate(text, direction, cancel);
+    }
 
     internal Task<string> TranslateReply(string text, CancellationToken cancel) => Translate(text, options.Languages.ToMe, cancel);
 
@@ -27,7 +37,7 @@ internal sealed class Translator(Options options)
     /// <param name="texts">The title, the question, and then the name and the description of every option.</param>
     internal async Task<(string[] Texts, string? Warning)> TranslateInquiry(IReadOnlyList<string> texts, CancellationToken cancel)
     {
-        var direction = options.Languages.ToMe;
+        var direction = options.Languages.ToMe with { IsAnswer = false };
         var model = new SegmentTranslator(options, direction, cancel);
         string? warning = null;
         var shown = await Task.WhenAll(texts.Select(Show));

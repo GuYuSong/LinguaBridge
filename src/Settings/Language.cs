@@ -90,6 +90,9 @@ internal sealed class Language
     /// <summary>Written without spaces between words, so the same meaning takes fewer characters.</summary>
     internal bool IsCompact => IsChinese || Code is "ja" or "th" or "km" or "lo" or "my";
 
+    /// <summary>Large numbers go up in steps of ten thousand, see <see cref="Amount"/>.</summary>
+    internal bool CountsInMyriads => IsChinese || Code is "ja" or "ko";
+
     internal static Language Get(string? code) =>
         code != null && ByCode.TryGetValue(code, out var language) ? language : throw new BridgeError("请从语言列表中选择有效的语言");
 

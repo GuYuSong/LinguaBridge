@@ -164,7 +164,12 @@ export class MorePage {
     return details('服务与启动',
       row('本机服务', panel.button('重新连接', () => panel.load(), 'cb-copy'), 'LinguaBridge ' + status.version),
       row('随 T3 启动', startup, status.autoStart ? '已接入' : '未接入'),
-      row('空闲释放模型', toolbar(idle, panel.button('保存', () => panel.save({ idle: Number(idle.value) }), 'cb-copy')), '10 到 3600 秒'))
+      row('空闲释放模型', toolbar(idle, panel.button('保存', () => this.saveIdle(Number(idle.value)), 'cb-copy')), '10 到 3600 秒'))
+  }
+
+  saveIdle(seconds) {
+    if (!Number.isInteger(seconds) || seconds < 10 || seconds > 3600) return this.panel.say('请输入 10 到 3600 之间的整数。', true)
+    return this.panel.save({ idle: seconds })
   }
 
   orcaDetails() {

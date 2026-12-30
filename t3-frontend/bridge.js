@@ -12,6 +12,7 @@ export { asWritten, link, send, unreadHistory } from './messages.js'
 export { answer } from './inquiries.js'
 
 const TRANSLATING = '正在翻译…'
+const RETRY_AFTER = 15_000
 
 /**
  * "cage" or "claude" for the two providers that get a logo instead of initials, otherwise null.
@@ -74,24 +75,28 @@ export function useReply(React, row, text) {
   const legacy = React.useMemo(() => enabled && !prompt ? parseLegacy(text) : null, [enabled, text, prompt])
   const isExpected = prompt?.enabled && (!isProgress || prompt.progress)
   const isCurrent = data?.source === text && data.final === final
+  // What has failed will hardly work with the next word, and every attempt sends the whole answer again. The complete
+  // answer always gets another one.
+  const hasFailed = !final && !!data?.warning && text.startsWith(data.source)
   React.useEffect(() => {
     if (!enabled || legacy || !text || !item?.threadId || item.type !== 'assistant_message' || prompt && !prompt.enabled
       || isCurrent && !data.warning) return
     // Unfinished answers: only with a translation to come, and from the first pause on.
     if (!final && (!isExpected || !/[\n.!?。！？؟।]/.test(text))) return
     const ask = () => translateReply(view, { thread: item.threadId, id: message.id, run: item.runId, asked, isNew, progress: isProgress, final, text })
-    if (final || !view.lastAsked || Date.now() - view.lastAsked > 850) {
+    if (final || !view.lastAsked || Date.now() - view.lastAsked > (hasFailed ? RETRY_AFTER : 850)) {
       view.lastAsked = Date.now()
       ask()
       return
     }
+    if (hasFailed) return
     const timer = setTimeout(ask, 650)
     return () => clearTimeout(timer)
   }, [view, JSON.stringify(asked.map(({ id }) => id)), text, final, isProgress, legacy, enabled, isExpected, epoch])
   if (!enabled) return text
   if (legacy) return shown(legacy)
   if (isCurrent) return shown(data)
-  if (!isExpected || !text) return text
+  if (!isExpected || !text || hasFailed) return text
   return data?.source && text.startsWith(data.source) && data.display ? data.display : TRANSLATING
 }
 

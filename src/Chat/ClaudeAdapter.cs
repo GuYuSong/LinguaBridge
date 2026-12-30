@@ -1,0 +1,93 @@
+using System.Text.Json.Nodes;
+
+namespace LinguaBridge;
+
+/// <summary>Claude Code's stream-json format, also spoken by Cage. One process is one chat.</summary>
+internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
+    : StreamingAdapter(agent, client, originals, closing)
+{
+    /// <summary>Claude only tells the real name of the chat with its first message.</summary>
+    const string Chat = "claude";
+
+    protected override string ChatOf(JsonObject message) => Chat;
+
+    protected override bool IsInterrupt(JsonObject message) =>
+        message.Text("type") == "control_request" && message["request"].Text("subtype") == "interrupt";
+
+    protected override JsonNode? PromptOf(JsonObject message) =>
+        message.Text("type") == "user" && !IsSecondary(message) && message["message"].Text("role") == "user" ? message["message"]!["content"] : null;
+
+    /// <summary>There is no reply to a prompt that could carry an error. The process ends, and the client shows this text.</summary>
+    protected override Task Reject(JsonObject message, string reason) => throw new BridgeError(reason);
+
+    /// <summary>Messages of subagents, repeated ones and generated ones.</summary>
+    static bool IsSecondary(JsonObject message) => message["parent_tool_use_id"] != null
+        || message.Flag("isReplay") == true || message.Flag("isSynthetic") == true
+        || message.Flag("is_replay") == true || message.Flag("is_synthetic") == true;
+
+    protected override async Task<bool> Handle(JsonObject message)
+    {
+        if (IsSecondary(message)) return false;
+        var type = message.Text("type");
+        if (!Turns.TryGetValue(Chat, out var turn))
+        {
+            if (type is not ("stream_event" or "assistant")) return false;
+            turn = Begin(Chat);
+        }
+        if (message.Text("session_id") is { } session) turn.Chat = session;
+        if (type == "result") Turns.TryRemove(Chat, out _);
+        if (!turn.Options.Enabled) return false;
+        switch (type)
+        {
+            case "stream_event" when message["event"] is JsonObject part:
+                return await HandlePart(turn, message, part);
+            case "assistant" when message["message"] is JsonObject content && content.Text("role") == "assistant":
+                await turn.FinishAll();
+                return await SendIfChanged(message, await TranslateContent(turn, content));
+            case "result":
+                await turn.FinishAll();
+                var isAnswer = message.Text("subtype") == "success" && message["structured_output"] == null;
+                return await SendIfChanged(message, isAnswer && await TranslateField(turn, message, "result"));
+            default:
+                return false;
+        }
+    }
+
+    async Task<bool> HandlePart(Turn turn, JsonObject message, JsonObject part)
+    {
+        var index = part["index"]?.GetValue<int>() ?? 0;
+        switch (part.Text("type"))
+        {
+            case "content_block_start" when part["content_block"] is JsonObject block && block.Text("type") == "text" && block.Text("text") is { Length: > 0 }:
+                await TranslateField(turn, block, "text");
+                await ToClient.Write(message);
+                return true;
+            case "content_block_delta" when part["delta"] is JsonObject delta && delta.Text("type") == "text_delta" && delta.Text("text") != null:
+                await Stream(turn, index, message, delta);
+                return true;
+            case "content_block_stop":
+                await turn.Finish(index);
+                return false;
+            case "message_stop":
+                await turn.FinishAll();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    static async Task<bool> TranslateContent(Turn turn, JsonObject message)
+    {
+        if (message["content"] is not JsonArray blocks) return await TranslateField(turn, message, "content");
+        var isChanged = false;
+        foreach (var block in blocks.OfType<JsonObject>().Where(block => block.Text("type") == "text"))
+            isChanged |= await TranslateField(turn, block, "text");
+        return isChanged;
+    }
+
+    async Task<bool> SendIfChanged(JsonObject message, bool isChanged)
+    {
+        if (isChanged) await ToClient.Write(message);
+        return isChanged;
+    }
+}

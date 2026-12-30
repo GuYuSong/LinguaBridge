@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 2,
+  "id": "lingua-bridge",
+  "name": "LinguaBridge（译桥）",
+  "description": "随 Orca 自动启动。点状态栏「文/A」可开关翻译、选择语言和翻译模型、预览译文和管理术语，点「原文」可查看实际发送和收到的内容。",
+  "version": "1.4.1",
+  "engines": { "orca": ">=1.4.324" },
+  "pluginApi": 1,
+  "execution": "trusted-worker",
+  "main": "worker.ts",
+  "contributes": {
+    "commands": [
+      { "id": "translation.open", "title": "文/A · 翻译设置" },
+      { "id": "translation.originals", "title": "文/A · 查看原文" }
+    ],
+    "statusBarItems": [
+      { "id": "translation", "text": "文/A", "tooltip": "翻译设置", "command": "translation.open" },
+      { "id": "originals", "text": "原文", "tooltip": "查看你的原文、发给 AI 的内容和 AI 的回复", "command": "translation.originals" }
+    ],
+    "panels": [
+      { "id": "translate", "title": "翻译 · LinguaBridge", "icon": { "path": "M 2 5 H 14 M 8 2 V 5 M 11 5 C 10 10 7 14 3 16 M 5 8 Q 7 12 11 14 M 12 22 L 17 10 L 22 22 M 14 18 H 20" }, "ui": "components", "entry": "panel.tsx" }
+    ]
+  },
+  "capabilities": [{ "kind": "agent:read" }, { "kind": "workspace:read" }]
+}

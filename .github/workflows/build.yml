@@ -1,0 +1,54 @@
+# Builds every push and pull request. A tag such as v1.5.0 also publishes the result as a release.
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: ./build.ps1
+
+      - name: Package
+        run: |
+          $version = ([xml](Get-Content src/LinguaBridge.csproj)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME does not match version $version in src/LinguaBridge.csproj."
+          }
+          $folder = New-Item -ItemType Directory "package/LinguaBridge-$version"
+          Copy-Item bin, licenses, orca-plugin, install.ps1, runtime-files.json, LICENSE, *.md, *.cmd $folder -Recurse -Exclude README.md
+          Compress-Archive $folder "LinguaBridge-$version.zip"
+
+      - name: Install from the package
+        shell: powershell
+        run: "& (Resolve-Path package/*/install.ps1) -SkipModel"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: LinguaBridge-*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: gh release create "$GITHUB_REF_NAME" LinguaBridge-*.zip --verify-tag --generate-notes
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

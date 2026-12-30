@@ -1,0 +1,14 @@
+# Built by build.ps1. Releases contain the program.
+bin/
+obj/
+
+# Downloads that may lie beside install.ps1
+/llama-*.zip
+*.gguf
+*.download
+
+# Editors
+.vs/
+.vscode/
+.idea/
+*.user

@@ -10,6 +10,8 @@ internal static partial class TextPatterns
     /// <summary>In milliseconds. A safety net against runaway matching, long enough for a computer that is busy compiling.</summary>
     internal const int Timeout = 2000;
 
+    const string MonthName = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+
     // ---- lines
 
     [GeneratedRegex(@"[^\r\n]+|\r\n|\n|\r", Plain, Timeout)]
@@ -42,7 +44,7 @@ internal static partial class TextPatterns
 
     /// <summary>Everything that is replaced by [X1], [X2]… before the model sees the line.</summary>
     [GeneratedRegex(
-        """
+        $$"""
             # inline code
             (?<ticks>\x60+)(?:(?!\k<ticks>)[^\r\n])+\k<ticks>
             # links and images: the visible text is translated on its own
@@ -75,8 +77,9 @@ internal static partial class TextPatterns
             |--[a-zA-Z][a-zA-Z0-9_\-]*(?:=[^,，。\s]+)?|(?:sk-|ghp_|github_pat_|glpat-)[A-Za-z0-9_\-]{10,}
             # long hashes, stray emphasis marks, text that already looks like a token
             |(?:[A-Za-z0-9+/=\-_]{25,})|(?:\*\*|__|~~)|\[X\d+\]
-            # numbers with units
-            |(?<![A-Za-z0-9_])[-+]?(?:0x[0-9A-Fa-f]+|\d+(?:[.\u066b\u066c]\d+)*(?:[eE][-+]?\d+)?(?:[%\u066a]|ms|[kKMGT]i?B|[kKMG]?[hH]z|fps|px|[smh])?)(?![A-Za-z0-9_])
+            # numbers with units, but not those of a date: languages order and name its parts differently
+            |(?<![A-Za-z0-9_])(?!\d{1,2}\s+(?:of\s+)?{{MonthName}}\b|(?:\d{4}\s*年\s*)?\d{1,2}\s*月|(?<=\d\s*月\s*)\d{1,2}\s*[日号])
+             (?<!\b{{MonthName}}\.?\s+(?:\d{1,2}(?:st|nd|rd|th)?,\s+)?)[-+]?(?:0x[0-9A-Fa-f]+|\d+(?:[.\u066b\u066c]\d+)*(?:[eE][-+]?\d+)?(?:[%\u066a]|ms|[kKMGT]i?B|[kKMG]?[hH]z|fps|px|[smh])?)(?![A-Za-z0-9_])
             # reference markers, emoji and symbols
             |[\uE000]\d+[\uE001]|(?:[\uD800-\uDBFF][\uDC00-\uDFFF])|[\u2600-\u27bf]\ufe0f?
         """, Plain | RegexOptions.IgnorePatternWhitespace, Timeout)]
@@ -128,4 +131,8 @@ internal static partial class TextPatterns
 
     [GeneratedRegex(@"(?<![a-zA-Z0-9])[-+]?\d+(?:[.]\d+)*(?![a-zA-Z0-9])", Plain, Timeout)]
     internal static partial Regex Number { get; }
+
+    /// <summary>"3rd" and names of months. Other languages can write both as plain numbers.</summary>
+    [GeneratedRegex(@"(?<![a-zA-Z0-9])(?<ordinal>\d+)(?:st|nd|rd|th)\b|\b" + MonthName + @"\b", Plain, Timeout)]
+    internal static partial Regex NamedNumber { get; }
 }

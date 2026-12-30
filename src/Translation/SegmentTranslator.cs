@@ -8,6 +8,8 @@ internal sealed class SegmentTranslator(Options options, Direction direction, Ca
     /// <summary>Limits the requests of all chats in this process together.</summary>
     static readonly SemaphoreSlim Slots = new(3);
 
+    const string Months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
     /// <summary>The default model tends to leave these words of a test report untranslated.</summary>
     static readonly (string English, string Chinese)[] TestResults = [("passed", "通过"), ("failed", "失败"), ("skipped", "跳过")];
 
@@ -84,11 +86,25 @@ internal sealed class SegmentTranslator(Options options, Direction direction, Ca
         if (target.Code == "en" && TextPatterns.Prohibition.IsMatch(text)
             && (!TextPatterns.Negation.IsMatch(answer) || TextPatterns.DoubleNegation.IsMatch(answer)))
             return "译文中的否定指令可能有误，请先预览或关闭翻译后直发";
-        return Numbers(source).SequenceEqual(Numbers(result)) ? null : "译文中的数字发生变化，请检查后重试或关闭翻译后直发";
+        return HasSameNumbers(source, result) ? null : "译文中的数字发生变化，请检查后重试或关闭翻译后直发";
     }
 
-    static IEnumerable<string> Numbers(string text) =>
-        TextPatterns.Number.Matches(text).Select(number => number.Value).Order(StringComparer.Ordinal);
+    /// <summary>A number that only one of the texts contains must have a name in the other one: "3 May" is "5月3日".</summary>
+    static bool HasSameNumbers(string source, string result)
+    {
+        var missing = Numbers(source);
+        var added = Numbers(result).FindAll(number => !missing.Remove(number));
+        return missing.TrueForAll(NamedNumbers(result).Remove) && added.TrueForAll(NamedNumbers(source).Remove);
+    }
+
+    /// <summary>Some languages have digits of their own, and Chinese text can contain wide ones.</summary>
+    static List<string> Numbers(string text) => TextPatterns.Number.Matches(text)
+        .Select(number => string.Concat(number.Value.Select(sign => char.IsDigit(sign) ? (char)('0' + (int)char.GetNumericValue(sign)) : sign)))
+        .ToList();
+
+    static List<string> NamedNumbers(string text) => TextPatterns.NamedNumber.Matches(text)
+        .Select(name => name.Groups["ordinal"] is { Success: true } ordinal ? ordinal.Value : (Months.IndexOf(name.Value[..3], StringComparison.Ordinal) / 3 + 1).ToString())
+        .ToList();
 
     static IEnumerable<string> Tokens(string text) =>
         TextPatterns.Token.Matches(text).Select(token => token.Value).Order(StringComparer.Ordinal);

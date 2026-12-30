@@ -13,6 +13,10 @@ internal sealed class Translator(Options options)
 
     internal Task<string> TranslateReply(string text, CancellationToken cancel) => Translate(text, options.Languages.ToMe, cancel);
 
+    /// <summary>Translates the next prompt that the AI suggests to the user. Commands of the AI tool stay as they are.</summary>
+    internal Task<string> TranslateSuggestion(string text, CancellationToken cancel) =>
+        text.TrimStart().StartsWith('/') ? Task.FromResult(text) : TranslateReply(text, cancel);
+
     internal Task<string> TranslateInto(string languageCode, string text, CancellationToken cancel) =>
         Translate(text, new Direction(Language.Get(languageCode)), cancel);
 

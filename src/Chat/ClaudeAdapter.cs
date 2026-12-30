@@ -33,6 +33,11 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
     {
         if (IsSecondary(message)) return false;
         var type = message.Text("type");
+        if (type == "prompt_suggestion" && message.Text("suggestion") is { } suggestion && CurrentOptions() is { Enabled: true } options)
+        {
+            _ = Suggest(message, suggestion, options);
+            return true;
+        }
         if (!Turns.TryGetValue(Chat, out var turn))
         {
             if (type is not ("stream_event" or "assistant")) return false;
@@ -62,6 +67,17 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Claude suggests the next prompt after a turn. The user may write something else meanwhile, so nothing waits for its
+    /// translation. If it comes too late, Orca never hears of it.
+    /// </summary>
+    async Task Suggest(JsonObject message, string suggestion, Options options)
+    {
+        if (await Suggestions.Show(Chat, suggestion, options) is not { } shown) return;
+        message["suggestion"] = shown;
+        await ToClient.Write(message);
     }
 
     protected override async Task<bool> Restore(JsonObject message)

@@ -7,7 +7,7 @@ const prompts = new Map() // message key -> the prompt as the service returned i
 const wordings = new Map() // message key -> what was sent and what the user wrote, for prompts this window has not sent. null: not known
 const runs = new Map()    // run key -> its prompts in order, each with its message ID and the text that was sent
 const replies = new Map() // thread -> message keys of its answers, in order
-const views = new Map()   // message key -> the state of one answer, or of one request with questions of the AI
+const views = new Map()   // message key -> the state of one answer, of one request with questions of the AI, or of one suggestion
 const onScreen = new Map() // message key -> originals of the answers T3 is showing right now
 const DAY = 86_400_000
 const ANSWER = 'async-answer:' // T3 lists the answer to questions of the AI as a message with this and the ID of the request
@@ -54,7 +54,7 @@ export async function send(input, signal, edit = false) {
   try {
     if (getStatus() === undefined) await (firstStatus || refresh())
     if (isOutdated()) return input
-    answer = await api({ op: 'send', thread, id, text: message.text }, signal)
+    answer = await api({ op: 'send', thread, id, text: message.text, suggestion: suggestionBehind(thread, message.text) }, signal)
   } catch (error) {
     if (isTurnedOff()) return input
     if (!signal?.aborted) notice('消息未发送 · ' + error.message)
@@ -71,6 +71,18 @@ export async function send(input, signal, edit = false) {
   if (edit && input.runId) remember(runs, runKey(input), [{ id, text: answer.text }])
   if (answer.text === message.text) return input
   return edit ? { ...input, text: answer.text } : { ...input, message: { ...message, text: answer.text } }
+}
+
+/** Stands in for a message ID. T3 suggests one next prompt in a chat at a time, and it follows the user's language. */
+export const suggestionId = () => 'suggestion:' + getStatus()?.myLanguage
+
+/**
+ * What the AI has written, if this text is the translation of its suggestion. It then gets that instead of another
+ * translation. A suggestion that the translation has not changed is in the user's language already, like any prompt.
+ */
+function suggestionBehind(thread, text) {
+  const { original, display } = views.get(keyOf(thread, suggestionId()))?.data || {}
+  return display !== original && display?.trim() === text.trim() ? original : undefined
 }
 
 // Scheduled tasks, other agents, plans and structured requests also pass through the function that sends a prompt.

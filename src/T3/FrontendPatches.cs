@@ -70,6 +70,9 @@ internal static class FrontendPatches
                 "(0,$.jsx)(CBTranslator.Inquiry,{react:Z,component:SU,prompt:p,"),
             Instead("className:`gap-0`,children:[pe,me,he]",
                 "className:`gap-0`,children:[(0,$.jsx)(CBTranslator.InquiryOriginal,{react:Z,Button:_6.Dismiss,Icon:CBLanguages,thread:i?.threadId,id:n.requestId}),pe,me,he]"),
+            // The next prompt that T3 suggests: the hint in the empty composer, and what Tab puts into it.
+            Instead("{suggestion:Pu,dismiss:Fu}=jq(a,b,x)",
+                "{suggestion:Pu,dismiss:Fu}=CBTranslator.useSuggestion(Z,v,jq(a,b,x))"),
             // T3 only stores what was sent. Where it puts a message back into the composer, the user gets their own words:
             // after "Edit from here", when a message in the queue is edited, and with the arrow keys.
             Instead("await Gm({message:C,environmentId:n,",

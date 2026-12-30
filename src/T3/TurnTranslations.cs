@@ -10,7 +10,7 @@ namespace LinguaBridge;
 /// </summary>
 internal sealed class TurnTranslations
 {
-    const string PromptRole = "frontend:prompt", ReplyRole = "frontend:reply", InquiryRole = "frontend:inquiry";
+    const string PromptRole = "frontend:prompt", ReplyRole = "frontend:reply", InquiryRole = "frontend:inquiry", SuggestionRole = "frontend:suggestion";
     const int MaxTurns = 256, MaxStreams = 64, MaxPromptsPerReply = 32;
     static readonly TimeSpan TurnLifetime = TimeSpan.FromHours(24), StreamLifetime = TimeSpan.FromMinutes(30);
 
@@ -47,17 +47,21 @@ internal sealed class TurnTranslations
         using var active = CancellationTokenSource.CreateLinkedTokenSource(cancel, enabled.Token);
         return operation switch
         {
-            "send" => await Send(key, text, options, active.Token),
+            "send" => await Send(key, text, request.Text("suggestion"), options, active.Token),
             "user" => new { display = Written(key, text, options) },
             "inquiry" => await Inquiry(key, text, request, options, active.Token),
+            "suggestion" => new { display = await Suggestion(key, text, options, active.Token) },
             _ => await Reply(key, text, request, options, active.Token)
         };
     }
 
-    async Task<object> Send((string Thread, string Id) key, string text, Options options, CancellationToken cancel)
+    /// <param name="suggestion">What the AI itself has written, if the text is the translation of its suggestion.</param>
+    async Task<object> Send((string Thread, string Id) key, string text, string? suggestion, Options options, CancellationToken cancel)
     {
         var sent = text;
-        if (options.Languages.ToAi.AppliesTo(text) && !text.TrimStart().StartsWith('/')) // Commands of the AI tool stay as they are.
+        // It gets its own words back, unless its language was changed since.
+        if (suggestion != null && options.Languages.Ai.AppearsIn(suggestion)) sent = suggestion;
+        else if (options.Languages.ToAi.AppliesTo(text) && !text.TrimStart().StartsWith('/')) // Commands of the AI tool stay as they are.
         {
             using var limit = options.Limit(cancel);
             sent = await new Translator(options).TranslatePrompt(text, limit.Token);
@@ -126,6 +130,20 @@ internal sealed class TurnTranslations
         var warning = translated.Select(question => question.Warning).FirstOrDefault(reason => reason != null);
         if (warning == null) replies.Put(key.Thread, key.Id, InquiryRole, text, display, options.Cache);
         return new { display, warning };
+    }
+
+    /// <summary>
+    /// The next prompt that T3 suggests. The user can send it now, so the current settings count. T3 only keeps it in
+    /// memory, and so does this.
+    /// </summary>
+    async Task<string> Suggestion((string Thread, string Id) key, string text, Options options, CancellationToken cancel)
+    {
+        if (replies.Get(key.Thread, key.Id, SuggestionRole, text, fromDisk: false) is { } known) return known;
+        using var limit = options.Limit(cancel);
+        var display = await new Translator(options).TranslateSuggestion(text, limit.Token);
+        cancel.ThrowIfCancellationRequested();
+        replies.Put(key.Thread, key.Id, SuggestionRole, text, display, toDisk: false);
+        return display;
     }
 
     /// <summary>

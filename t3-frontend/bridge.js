@@ -3,7 +3,7 @@
 import { api, getEpoch, getStatus, isActive, isTurnedOff, refreshUnlessPaused, subscribe } from './state.js'
 import { setWake } from './service.js'
 import { parseLegacy } from './legacy.js'
-import { asWritten, describe, isQuestion, isRecent, isUnread, latestOriginal, loadWordings, messageKey, questionOf, showOriginal, start, translate, translateReply, viewOf } from './messages.js'
+import { asWritten, describe, isQuestion, isRecent, isUnread, latestOriginal, loadWordings, messageKey, questionOf, showOriginal, start, suggestionId, translate, translateReply, viewOf } from './messages.js'
 import { readable, shownEntry, textOf, translated, typedAnswers } from './inquiries.js'
 import { setProviders } from './providers.js'
 import { openPanel } from './panel.js'
@@ -205,6 +205,24 @@ export function InquiryOriginal({ react: React, Button, Icon, thread, id }) {
     render: React.createElement('span', { role: 'button', tabIndex: 0 }), 'aria-label': '原文', title: '原文', 'aria-haspopup': 'dialog',
     onClick: open, onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') open(event) }
   }, React.createElement(Icon, { className: 'size-3', 'aria-hidden': true }))
+}
+
+// ---- the next prompt that T3 suggests in the empty composer
+
+/**
+ * T3's suggestion as the user would write it, which is also what Tab puts into the composer. T3 shows its usual hint
+ * until there is a translation. A suggestion that cannot be translated stays as it is.
+ */
+export function useSuggestion(React, thread, { suggestion: text, dismiss }) {
+  const id = suggestionId()
+  const [view, data] = useView(React, { threadId: thread }, { id })
+  useStatus(React)
+  const enabled = isActive() && !!thread && !!text
+  const isCurrent = data?.source === text
+  React.useEffect(() => {
+    if (enabled && (!isCurrent || data.warning)) translate(view, { op: 'suggestion', thread, id, text, final: true })
+  }, [view, text, enabled, getEpoch()])
+  return { suggestion: !enabled ? text : isCurrent ? data.display : null, dismiss }
 }
 
 // ---- the 文/A button in the composer

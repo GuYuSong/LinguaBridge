@@ -4,16 +4,24 @@ using System.Text.Json.Nodes;
 namespace LinguaBridge;
 
 /// <summary>
-/// The common part of the adapters for Claude and for the Agent Client Protocol. Only prompts, answers and questions of the
-/// AI are translated. Tools, permissions, thoughts, history and subagents pass through unchanged.
+/// The common part of the adapters for Claude and for the Agent Client Protocol. Only prompts, answers and what the AI asks
+/// or suggests are translated. Tools, permissions, thoughts, history and subagents pass through unchanged.
 /// </summary>
 internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
     : ChatAdapter(agent, client, originals)
 {
     const string Reminder = "<system-reminder>";
 
+    /// <summary>
+    /// The end of a request with which Orca itself asks for the next prompt of a chat. It contains the chat as it was shown, so
+    /// the answer is in the user's language already. Orca does not wait long enough to have all of that translated.
+    /// </summary>
+    const string Prediction = "Predicted next user message:";
+
     /// <summary>The latest turn of every open chat.</summary>
     protected ConcurrentDictionary<string, Turn> Turns { get; } = new();
+
+    protected Suggestions Suggestions { get; } = new(closing);
 
     /// <summary>Stops the translation of a prompt. There is only one at a time.</summary>
     volatile CancellationTokenSource? translating;
@@ -64,7 +72,11 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
     }
 
     /// <summary>Begins a turn that nobody has asked for.</summary>
-    protected Turn Begin(string chat) => Turns[chat] = new(CurrentOptions(), Originals, closing);
+    protected Turn Begin(string chat)
+    {
+        Suggestions.Drop(chat);
+        return Turns[chat] = new(CurrentOptions(), Originals, closing);
+    }
 
     /// <summary>The chat a client message belongs to.</summary>
     protected abstract string? ChatOf(JsonObject message);
@@ -104,9 +116,10 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
                 await ToAgent.Write(line);
                 continue;
             }
+            Suggestions.Drop(chat!);
             Turn turn;
             bool isChanged;
-            try { (turn, isChanged) = await TranslatePrompt(prompt); }
+            try { (turn, isChanged) = await TranslatePrompt(chat!, prompt); }
             catch (Exception error)
             {
                 if (!IsTurnedOff())
@@ -122,7 +135,7 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
         }
     }
 
-    async Task<(Turn Turn, bool IsChanged)> TranslatePrompt(JsonNode prompt)
+    async Task<(Turn Turn, bool IsChanged)> TranslatePrompt(string chat, JsonNode prompt)
     {
         // The content is either a plain string or a list of parts.
         var plain = prompt is JsonValue value && value.TryGetValue<string>(out var text) ? new JsonObject { ["text"] = text } : null;
@@ -130,7 +143,8 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
             : (prompt as JsonArray)?.OfType<JsonObject>().Where(part => part.Text("type") == "text" && part.Text("text") != null).ToList() ?? [];
         var options = SettingsStore.Load();
         // Commands of the tool and messages the client generates by itself are not the user's words.
-        if (parts.FirstOrDefault().Text("text") is { } first && (first.TrimStart().StartsWith('/') || first.StartsWith(Reminder, StringComparison.Ordinal)))
+        if (parts.FirstOrDefault().Text("text") is { } first && (first.TrimStart().StartsWith('/')
+                || first.StartsWith(Reminder, StringComparison.Ordinal) || first.EndsWith(Prediction, StringComparison.Ordinal)))
             options = options with { Mode = "off" };
         var turn = new Turn(options, Originals, closing);
         if (!options.Enabled) return (turn, false);
@@ -145,7 +159,7 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
             {
                 var original = part.Text("text")!;
                 if (original.StartsWith(Reminder, StringComparison.Ordinal)) continue;
-                var translated = await turn.Translator.TranslatePart(part, limit.Token);
+                var translated = await Suggestions.Translate(chat, part, turn.Translator, limit.Token);
                 turn.Ask(original, translated);
                 if (translated == original) continue;
                 part["text"] = translated;
@@ -174,6 +188,7 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
         if (!current.Enabled)
             try { translating?.Cancel(); }
             catch (ObjectDisposedException) { /* This prompt has just been sent. */ }
+        Suggestions.Follow(current);
         foreach (var turn in Turns.Values) turn.Follow(current);
     }
 

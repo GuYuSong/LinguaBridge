@@ -11,9 +11,12 @@ namespace LinguaBridge;
 internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
     : ChatAdapter(agent, client, originals)
 {
-    const string AnswerDelta = "item/agentMessage/delta", Question = "item/tool/requestUserInput";
+    const string AnswerDelta = "item/agentMessage/delta", Question = "item/tool/requestUserInput", Sample = "thread/sample";
     const int MaxOpenTurns = 128;
     static readonly TimeSpan TurnLifetime = TimeSpan.FromHours(6);
+
+    /// <summary>Orca waits 45 seconds for a suggestion. That includes the time in which Codex thinks of one.</summary>
+    static readonly TimeSpan SuggestionPatience = TimeSpan.FromSeconds(40);
 
     readonly CodexHistory history = new();
     readonly ThreadQueues prompts = new(), answers = new();
@@ -27,10 +30,12 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
 
     /// <summary>The threads that the user has opened or written to. The others belong to subagents.</summary>
     readonly ConcurrentDictionary<string, bool> chats = new();
+    readonly Suggestions suggestions = new(closing);
     volatile bool skipsDeltas, isT3;
 
-    /// <summary>A request whose response matters here: it opens a turn, or returns the history of a thread.</summary>
-    sealed record Request(string Method, string Thread, Turn? Turn = null);
+    /// <summary>A request whose response matters here: it opens a turn, or returns a suggestion or the history of a thread.</summary>
+    /// <param name="Patience">Ends when the client does not wait for the response any longer.</param>
+    sealed record Request(string Method, string Thread, Turn? Turn = null, CancellationTokenSource? Patience = null);
 
     sealed class Turn(Options options, CancellationToken closing) : ChatTurn(options, closing)
     {
@@ -80,6 +85,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
                     break;
                 case "turn/start" or "turn/steer" when thread != "" && id != null:
                     chats[thread] = true;
+                    suggestions.Drop(thread);
                     var cancel = translating[(thread, id)] = CancellationTokenSource.CreateLinkedTokenSource(closing);
                     await prompts.Add(thread, async () =>
                     {
@@ -94,6 +100,9 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
                 case "thread/read" or "thread/resume" or "thread/turns/list" or "thread/items/list" or "thread/items/read" or "thread/rollback" when id != null:
                     if (method == "thread/resume") chats[thread] = true;
                     requests[id] = new(method, thread);
+                    break;
+                case Sample when id != null && parameters.Text("threadSource") == "composer_predictions":
+                    requests[id] = new(method, thread, Patience: new(SuggestionPatience));
                     break;
             }
             await ToAgent.Write(line);
@@ -149,7 +158,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
         cancel.CancelAfter(options.TimeLimit);
         var input = parameters["input"] as JsonArray;
         var question = TextOf(input);
-        var changed = await TranslateParts(input, options, cancel.Token);
+        var changed = await TranslateParts(input, parameters.Text("threadId")!, options, cancel.Token);
         cancel.Token.ThrowIfCancellationRequested();
         foreach (var (sent, original) in changed) turn.Prompts[sent] = original;
         turn.Ask(question, TextOf(input));
@@ -163,7 +172,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
         turn != null && turns.TryGetValue((thread, turn), out var expected) ? expected : latest.GetValueOrDefault(thread);
 
     /// <summary>Translates the text parts in place. Returns the original of every part that has changed, by its new text.</summary>
-    static async Task<List<(string Sent, JsonObject Original)>> TranslateParts(JsonArray? input, Options options, CancellationToken cancel)
+    async Task<List<(string Sent, JsonObject Original)>> TranslateParts(JsonArray? input, string thread, Options options, CancellationToken cancel)
     {
         var translator = new Translator(options);
         var originals = new List<(string, JsonObject)>();
@@ -171,7 +180,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
         {
             if (part.Text("type") != "text" || part.Text("text") is not { } text) continue;
             var original = part.DeepClone().AsObject();
-            var translated = await translator.TranslatePart(part, cancel);
+            var translated = await suggestions.Translate(thread, part, translator, cancel);
             if (translated == text) continue;
             if (string.IsNullOrWhiteSpace(translated)) throw new BridgeError("译文为空");
             part["text"] = translated;
@@ -207,6 +216,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
     {
         if (!current.Enabled)
             foreach (var cancel in translating.Values) Cancel(cancel);
+        suggestions.Follow(current);
         foreach (var turn in latest.Values.Concat(turns.Values)) turn.Follow(current);
     }
 
@@ -232,6 +242,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
             if (method == null && id != null && requests.TryRemove(id, out var request))
             {
                 if (request.Turn != null) await OpenTurn(line, message, request, request.Turn);
+                else if (request.Method == Sample) _ = Suggest(line, message, request);
                 else await answers.Add(request.Thread, () => SendHistory(line, message, request.Thread));
                 continue;
             }
@@ -265,6 +276,22 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
             });
         }
         await answers.Finish();
+    }
+
+    /// <summary>
+    /// After a turn, Orca asks Codex what the user may want to write next. The user may write something else meanwhile, so
+    /// nothing waits for the translation. If it comes too late, Orca hears that there is no suggestion.
+    /// </summary>
+    async Task Suggest(string line, JsonObject message, Request request)
+    {
+        using var patience = request.Patience!;
+        if (message["result"] is not JsonObject result || result.Text("text") is not { } text || CurrentOptions() is not { Enabled: true } options)
+        {
+            await ToClient.Write(line);
+            return;
+        }
+        result["text"] = await suggestions.Show(request.Thread, text, options, patience.Token);
+        await ToClient.Write(message);
     }
 
     /// <summary>The response to turn/start or turn/steer tells which turn the prompt belongs to.</summary>

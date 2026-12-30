@@ -73,13 +73,13 @@ internal static class TranslationEngine
         if (model.IsLocal && !File.Exists(Install.LlamaServer)) throw new BridgeError("缺少 llama-server，请运行安装脚本");
         if (model.IsLocal && !File.Exists(model.Path)) throw new BridgeError("找不到该本地翻译模型，请重新选择或运行安装脚本");
         await using var pipe = Connection(model);
-        try { await pipe.ConnectAsync(90, cancel); }
-        catch (TimeoutException)
-        {
-            if (!await EnsureRunning(model).WaitAsync(cancel)) throw new BridgeError("本机翻译进程无法启动");
-            try { await pipe.ConnectAsync(7000, cancel); }
-            catch (TimeoutException) { throw new BridgeError("本机翻译进程无法启动"); }
-        }
+        // An engine with many queries takes the next one later, and one that is just ending is replaced as soon as it has gone.
+        for (var patience = 90; !pipe.IsConnected; patience = 1000)
+            try { await pipe.ConnectAsync(patience, cancel); }
+            catch (TimeoutException)
+            {
+                if (!await EnsureRunning(model).WaitAsync(cancel)) throw new BridgeError("本机翻译进程无法启动");
+            }
 
         await using var writer = new StreamWriter(pipe, TextFile.Utf8, leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(pipe, TextFile.Utf8, leaveOpen: true);
@@ -106,6 +106,7 @@ internal static class TranslationEngine
         if (!isFirst) return;
         using IModelServer server = model.Host != null ? new ProviderServer(model.Host) : new LlamaServer(model.Path);
         var idleLimit = TimeSpan.FromSeconds(SettingsStore.Load().IdleSeconds);
+        using var watch = SettingsWatch.Start(options => idleLimit = TimeSpan.FromSeconds(options.IdleSeconds));
         var idle = Stopwatch.StartNew();
         var running = new List<Task>();
         while (running.Count > 0 || idle.Elapsed <= idleLimit)
@@ -125,6 +126,7 @@ internal static class TranslationEngine
             idle.Restart();
             running.Add(Handle(pipe, server));
         }
+        gate.Dispose(); // Ending the model takes a moment. A new query must not wait for this engine any more, but start the next one.
     }
 
     static async Task Handle(NamedPipeServerStream pipe, IModelServer server)

@@ -2,10 +2,11 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace LinguaBridge;
 
-internal static class Json
+internal static partial class Json
 {
     const int MaxDepth = 256;
 
@@ -29,10 +30,21 @@ internal static class Json
 
     internal static string Write(object? value) => JsonSerializer.Serialize(value, Wire);
 
+    /// <summary>
+    /// Half of an emoji. It is left where a program has cut off a text after a number of characters, and .NET fails as soon as
+    /// it reads such a string.
+    /// </summary>
+    [GeneratedRegex(@"(?<=(?<!\\)(?:\\\\)*)(?:\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])"
+        + @"|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2})", RegexOptions.CultureInvariant)]
+    private static partial Regex HalfPair { get; }
+
     /// <summary>Reads one JSON object. Anything else, including repeated keys, is a <see cref="JsonException"/>.</summary>
-    internal static JsonObject Parse(string text) =>
-        JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false })
+    internal static JsonObject Parse(string text)
+    {
+        if (text.Contains("\\ud", StringComparison.OrdinalIgnoreCase)) text = HalfPair.Replace(text, @"\ufffd");
+        return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false })
             as JsonObject ?? throw new JsonException();
+    }
 
     internal static JsonObject? TryParse(string text)
     {

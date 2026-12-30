@@ -32,6 +32,14 @@ internal abstract class ChatTurn(Options options, CancellationToken closing)
     /// <summary>The question and what was sent, to be kept with an answer. Nulls if an earlier answer has them already.</summary>
     internal (string? Question, string? Sent) TakeQuestion() => Interlocked.Exchange(ref isNew, false) ? (Question, Sent) : (null, null);
 
+    /// <summary>Takes over a question that gets no answer of its own.</summary>
+    internal void Join(ChatTurn other, bool isEarlier = false)
+    {
+        if (other.Question is not { } question) return;
+        (Question, Sent) = isEarlier ? (Join(question, Question ?? ""), Join(other.Sent, Sent)) : (Join(Question ?? "", question), Join(Sent, other.Sent));
+        isNew = true;
+    }
+
     static string Join(string before, string next) => before + (before == "" || next == "" ? "" : "\n\n") + next;
 
     /// <summary>From here on, answers stay as they arrive.</summary>
@@ -44,6 +52,24 @@ internal abstract class ChatTurn(Options options, CancellationToken closing)
     internal string? StopReason { get; private set; }
 
     internal void Stop() => stopping.Cancel();
+
+    /// <summary>
+    /// Translates what the user says while the AI waits for it. If that fails it is sent as it is, because the client could not
+    /// ask the user again.
+    /// </summary>
+    internal async Task<string> Say(string text)
+    {
+        if (!IsTranslated) return text;
+        var sent = text;
+        try
+        {
+            using var limit = Options.Limit(Stopped);
+            sent = await Translator.TranslatePrompt(text, limit.Token);
+        }
+        catch (Exception error) { StandardStreams.Note(BridgeError.Describe(error) + "，回答按原文发送"); }
+        Ask(text, sent);
+        return sent;
+    }
 
     /// <summary>The settings have been changed in a panel or in the console menu.</summary>
     internal void Follow(Options current)

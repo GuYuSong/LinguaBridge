@@ -88,7 +88,7 @@ internal sealed class Inquiry
             case JsonObject item when item["answers"] is JsonArray list:
                 return new JsonObject { ["answers"] = await Restore(question, list) };
             case JsonValue value when value.TryGetValue<string>(out var text):
-                return OwnWords(question, text) ?? (asked[question].Flag("isSecret") == true ? text : await Translate(text));
+                return OwnWords(question, text) ?? (asked[question].Flag("isSecret") == true ? text : await turn.Say(text));
             default:
                 return answer?.DeepClone();
         }
@@ -107,20 +107,5 @@ internal sealed class Inquiry
         return null;
 
         static string Describe(JsonObject option) => $"{option.Text("label")} — {option.Text("description")?.Trim()}";
-    }
-
-    /// <summary>An answer that cannot be translated is sent as it is. The AI waits for it, and Orca could not ask again.</summary>
-    async Task<string> Translate(string text)
-    {
-        if (!turn.IsTranslated) return text;
-        var sent = text;
-        try
-        {
-            using var limit = turn.Options.Limit(turn.Stopped);
-            sent = await turn.Translator.TranslatePrompt(text, limit.Token);
-        }
-        catch (Exception error) { StandardStreams.Note(BridgeError.Describe(error) + "，回答按原文发送"); }
-        turn.Ask(text, sent);
-        return sent;
     }
 }

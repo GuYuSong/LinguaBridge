@@ -18,13 +18,23 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
     /// </summary>
     const string Prediction = "Predicted next user message:";
 
-    /// <summary>The latest turn of every open chat.</summary>
+    /// <summary>The turn that the tool is working on in every open chat.</summary>
     protected ConcurrentDictionary<string, Turn> Turns { get; } = new();
+
+    /// <summary>
+    /// Prompts that were sent while the tool was still working on an earlier one, in this order. It takes them up during that
+    /// turn or after it, and until then everything it says belongs to the earlier prompt. Also the lock for new turns.
+    /// </summary>
+    readonly List<(string Chat, Turn Turn)> waiting = [];
 
     protected Suggestions Suggestions { get; } = new(closing);
 
     /// <summary>Stops the translation of a prompt. There is only one at a time.</summary>
     volatile CancellationTokenSource? translating;
+
+    volatile bool isHandling;
+
+    internal override bool IsBusy => isHandling;
 
     protected sealed class Turn(Options options, Originals originals, CancellationToken closing) : ChatTurn(options, closing)
     {
@@ -35,6 +45,9 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
 
         /// <summary>The name Orca knows this chat by.</summary>
         internal string Chat { get; set; } = "";
+
+        /// <summary>The ID of its prompt. The tool uses it to tell what it is working on.</summary>
+        internal string? Prompt { get; set; }
 
         internal async Task Add(int stream, string delta, Func<string, Task> send)
         {
@@ -75,7 +88,77 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
     protected Turn Begin(string chat)
     {
         Suggestions.Drop(chat);
-        return Turns[chat] = new(CurrentOptions(), Originals, closing);
+        lock (waiting) return Turns.GetOrAdd(chat, _ => new(CurrentOptions(), Originals, closing));
+    }
+
+    /// <summary>A prompt is about to be sent.</summary>
+    void Accept(string chat, Turn turn)
+    {
+        lock (waiting)
+        {
+            if (!Turns.TryAdd(chat, turn))
+            {
+                waiting.Add((chat, turn));
+                return;
+            }
+            // Not every tool tells that it takes up a prompt during a turn. One that still waits now was answered long ago.
+            for (var i = waiting.Count - 1; i >= 0; i--)
+            {
+                if (waiting[i].Chat != chat) continue;
+                turn.Join(waiting[i].Turn, isEarlier: true);
+                waiting.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The tool has taken up this prompt. If it has not finished with an earlier one, the answers belong to both from now on.
+    /// Nothing happens for a prompt that does not wait.
+    /// </summary>
+    protected async Task TakeUp(string prompt)
+    {
+        string chat;
+        Turn turn;
+        lock (waiting)
+        {
+            var position = waiting.FindIndex(entry => entry.Turn.Prompt == prompt);
+            if (position < 0) return;
+            (chat, turn) = waiting[position];
+            waiting.RemoveAt(position);
+            if (Turns.TryAdd(chat, turn)) return;
+        }
+        var running = Turns[chat];
+        // Translation can have been turned on in the meantime. Then the new prompt takes over.
+        if (running.IsTranslated || !turn.IsTranslated) running.Join(turn);
+        else
+        {
+            await running.FinishAll();
+            Turns[chat] = turn;
+        }
+    }
+
+    /// <summary>The tool goes on with the earliest prompt that waits. Null without one.</summary>
+    protected Turn? Next(string chat)
+    {
+        lock (waiting)
+        {
+            var position = waiting.FindIndex(entry => entry.Chat == chat);
+            if (position < 0) return null;
+            var turn = Turns[chat] = waiting[position].Turn;
+            waiting.RemoveAt(position);
+            return turn;
+        }
+    }
+
+    /// <summary>The tool will not take up this prompt any more.</summary>
+    protected void Withdraw(string prompt)
+    {
+        lock (waiting) waiting.RemoveAll(entry => entry.Turn.Prompt == prompt);
+    }
+
+    IEnumerable<Turn> AllTurns
+    {
+        get { lock (waiting) return [.. Turns.Values, .. waiting.Select(entry => entry.Turn)]; }
     }
 
     /// <summary>The chat a client message belongs to.</summary>
@@ -86,8 +169,8 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
     /// <summary>The content of a prompt, or null for every other message.</summary>
     protected abstract JsonNode? PromptOf(JsonObject message);
 
-    /// <summary>Called when a prompt is about to be sent.</summary>
-    protected virtual void Accept(JsonObject message, string chat) { }
+    /// <summary>Notes in a turn by which names the tool knows its prompt and its chat.</summary>
+    protected abstract void Identify(Turn turn, JsonObject message, string chat);
 
     /// <summary>Tells the client that its prompt has not been sent.</summary>
     protected abstract Task Reject(JsonObject message, string reason);
@@ -127,10 +210,10 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
                     await Reject(message!, NotSent + BridgeError.Describe(error));
                     continue;
                 }
-                (turn, isChanged) = (new(SettingsStore.Load(), Originals, closing), false);
+                (turn, isChanged) = (new(CurrentOptions(), Originals, closing), false);
             }
-            Turns[chat!] = turn;
-            Accept(message!, chat!);
+            Identify(turn, message!, chat!);
+            Accept(chat!, turn);
             await (isChanged ? ToAgent.Write(message!) : ToAgent.Write(line));
         }
     }
@@ -174,13 +257,24 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
     internal override async Task ReadAgent(TextReader output)
     {
         while (await output.ReadLineAsync(closing) is { } line)
-            if (Json.TryParse(line) is not { } message || !await Handle(message)) await ToClient.Write(line);
+        {
+            isHandling = true;
+            try
+            {
+                var isSent = false;
+                try { isSent = Json.TryParse(line) is { } message && await Handle(message); }
+                catch (Exception error) when (error is not IOException) { StandardStreams.Note("保留原始事件。" + BridgeError.Describe(error)); }
+                if (!isSent) await ToClient.Write(line);
+            }
+            finally { isHandling = false; }
+        }
+        isHandling = true; // The tool can end in the middle of an answer.
         foreach (var turn in Turns.Values) await turn.FinishAll();
     }
 
     internal override void Stop()
     {
-        foreach (var turn in Turns.Values) turn.Stop();
+        foreach (var turn in AllTurns) turn.Stop();
     }
 
     internal override void Follow(Options current)
@@ -189,7 +283,7 @@ internal abstract class StreamingAdapter(TextWriter agent, TextWriter client, Or
             try { translating?.Cancel(); }
             catch (ObjectDisposedException) { /* This prompt has just been sent. */ }
         Suggestions.Follow(current);
-        foreach (var turn in Turns.Values) turn.Follow(current);
+        foreach (var turn in AllTurns) turn.Follow(current);
     }
 
     /// <summary>Holds back a piece of an answer. It is sent on later, translated, in the last message that carried a piece.</summary>

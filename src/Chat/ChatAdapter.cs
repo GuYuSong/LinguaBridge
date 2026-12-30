@@ -21,6 +21,9 @@ internal abstract class ChatAdapter(TextWriter agent, TextWriter client, Origina
     /// <summary>Passes on what the tool sends until it ends.</summary>
     internal abstract Task ReadAgent(TextReader output);
 
+    /// <summary>Whether something the tool has said is still being translated.</summary>
+    internal abstract bool IsBusy { get; }
+
     /// <summary>Ends all running translations.</summary>
     internal abstract void Stop();
 

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 
 namespace LinguaBridge;
@@ -7,9 +6,6 @@ namespace LinguaBridge;
 internal sealed class AcpAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
     : StreamingAdapter(agent, client, originals, closing)
 {
-    /// <summary>The chat of every prompt that has not been answered yet, by request ID.</summary>
-    readonly ConcurrentDictionary<string, string> prompts = new();
-
     protected override string? ChatOf(JsonObject message) => message["params"].Text("sessionId");
 
     protected override bool IsInterrupt(JsonObject message) => message.Text("method") == "session/cancel";
@@ -17,21 +13,25 @@ internal sealed class AcpAdapter(TextWriter agent, TextWriter client, Originals 
     protected override JsonNode? PromptOf(JsonObject message) =>
         message["id"] != null && message.Text("method") == "session/prompt" ? message["params"]!["prompt"] : null;
 
-    protected override void Accept(JsonObject message, string chat)
-    {
-        prompts[message["id"]!.ToJsonString()] = chat;
-        Turns[chat].Chat = chat;
-    }
+    protected override void Identify(Turn turn, JsonObject message, string chat) => (turn.Chat, turn.Prompt) = (chat, message["id"]!.ToJsonString());
 
+    /// <summary>An internal error. The code -32000 would mean that the user has to sign in, and Orca would say so.</summary>
     protected override Task Reject(JsonObject message, string reason) =>
-        ToClient.Write(Json.Write(new { jsonrpc = "2.0", id = message["id"], error = new { code = -32000, message = reason } }));
+        ToClient.Write(Json.Write(new { jsonrpc = "2.0", id = message["id"], error = new { code = -32603, message = reason } }));
 
     protected override async Task<bool> Handle(JsonObject message)
     {
         var method = message.Text("method");
-        if (method == null && message["id"] is { } id && prompts.TryRemove(id.ToJsonString(), out var answered) && Turns.TryRemove(answered, out var ending))
+        if (method == null && message["id"]?.ToJsonString() is { } prompt)
         {
-            await ending.FinishAll();
+            // Antigravity takes a second prompt before it has answered the first one, and either of them can be answered first.
+            if (Turns.FirstOrDefault(entry => entry.Value.Prompt == prompt) is { Value: { } ending } answered)
+            {
+                await ending.FinishAll();
+                Turns.TryRemove(answered);
+                Next(answered.Key);
+            }
+            else await TakeUp(prompt);
             return false;
         }
         if (method != "session/update" || ChatOf(message) is not { } chat || !Turns.TryGetValue(chat, out var turn) || !turn.Options.Enabled
@@ -42,7 +42,8 @@ internal sealed class AcpAdapter(TextWriter agent, TextWriter client, Originals 
             await Stream(turn, 0, message, content);
             return true;
         }
-        if (kind is "tool_call" or "agent_message_chunk" or "plan") await turn.FinishAll();
+        // Text that came before a thought is also shown before it. An empty thought is only a sign of life.
+        if (kind is "tool_call" or "agent_message_chunk" or "plan" || kind == "agent_thought_chunk" && update["content"].Text("text") != "") await turn.FinishAll();
         return false;
     }
 }

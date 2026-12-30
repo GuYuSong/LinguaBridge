@@ -76,8 +76,10 @@ internal static class ChatLauncher
             // Closing its input asks the tool to finish what it is doing and end.
             if (first != exit && !process.HasExited) process.StandardInput.Close();
             await exit.WaitAsync(TimeSpan.FromSeconds(10));
-            // Deliver the last messages. A program the tool has started can keep this pipe open, so do not wait for its end.
-            if (await Task.WhenAny(fromAgent, Task.Delay(700)) == fromAgent) await fromAgent;
+            // Deliver the last messages, however long they take to translate. A program the tool has started can keep this pipe open,
+            // so do not wait for its end.
+            while (await Task.WhenAny(fromAgent, Task.Delay(700)) != fromAgent && adapter.IsBusy) { }
+            if (fromAgent.IsCompleted) await fromAgent;
             return process.ExitCode;
         }
         catch (TimeoutException) { return 1; }

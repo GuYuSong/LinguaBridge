@@ -33,6 +33,8 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
     readonly Suggestions suggestions = new(closing);
     volatile bool skipsDeltas, isT3;
 
+    internal override bool IsBusy => answers.IsBusy;
+
     /// <summary>A request whose response matters here: it opens a turn, or returns a suggestion or the history of a thread.</summary>
     /// <param name="Patience">Ends when the client does not wait for the response any longer.</param>
     sealed record Request(string Method, string Thread, Turn? Turn = null, CancellationTokenSource? Patience = null);
@@ -133,7 +135,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
                 await ToClient.Write(Json.Write(new { id = message["id"], error = new { code = -32000, message = reason } }));
                 return;
             }
-            (turn, isChanged) = (new(SettingsStore.Load(), closing), false);
+            (turn, isChanged) = (new(CurrentOptions(), closing), false);
         }
         ForgetOldTurns();
         requests[id] = new(method, thread, turn);
@@ -249,13 +251,13 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
             if (method == Question && id != null && message["params"] is JsonObject asked && asked["questions"] is JsonArray questions
                 && asked.Text("threadId") is { } chat && TurnOf(chat, method, asked) is { IsTranslated: true } asking)
             {
-                await answers.Add(chat, async () =>
+                await answers.Add(chat, () => Deliver(line, async () =>
                 {
                     var inquiry = await Inquiry.Show(questions, asking);
                     Originals.Add(chat, asking, inquiry.Text, inquiry.Warning);
                     inquiries[id] = (chat, inquiry);
                     await ToClient.Write(message);
-                });
+                }));
                 continue;
             }
             if (method == null || id != null || message["params"] is not JsonObject parameters || parameters.Text("threadId") is not { } thread
@@ -265,17 +267,20 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
                 continue;
             }
             if (method == "turn/completed" && parameters["turn"].Text("status") is "interrupted" or "failed") turn.Stop();
-            await answers.Add(thread, async () =>
-            {
-                try { await SendNotification(line, message, parameters, method, thread, turn); }
-                catch (Exception error) when (error is not IOException)
-                {
-                    StandardStreams.Note("保留原始事件。" + BridgeError.Describe(error));
-                    await ToClient.Write(line);
-                }
-            });
+            await answers.Add(thread, () => Deliver(line, () => SendNotification(line, message, parameters, method, thread, turn)));
         }
         await answers.Finish();
+    }
+
+    /// <summary>Whatever goes wrong with a translation, the client gets the message.</summary>
+    async Task Deliver(string line, Func<Task> send)
+    {
+        try { await send(); }
+        catch (Exception error) when (error is not IOException)
+        {
+            StandardStreams.Note("保留原始事件。" + BridgeError.Describe(error));
+            await ToClient.Write(line);
+        }
     }
 
     /// <summary>
@@ -297,7 +302,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
     /// <summary>The response to turn/start or turn/steer tells which turn the prompt belongs to.</summary>
     async Task OpenTurn(string line, JsonObject message, Request request, Turn turn)
     {
-        if (message["error"] != null && request.Method == "turn/start") latest.TryRemove(new(request.Thread, turn));
+        if (message["error"] != null && turn.Id == null) latest.TryRemove(new(request.Thread, turn)); // No turn has taken it.
         if (message["result"] is JsonObject result)
         {
             if ((result["turn"].Text("id") ?? result.Text("turnId")) is { } id) turn = Bind(request.Thread, id, turn);
@@ -406,6 +411,7 @@ internal sealed class CodexAdapter(TextWriter agent, TextWriter client, Original
         if (isHidden || !isComplete)
         {
             if (isHidden || text.Length > 0) turn.Untouched.Add(id);
+            if (isComplete) turn.Replies.Remove(id); // It became hidden while it was arriving, and is shown as it is now.
             return false;
         }
         if (!turn.Replies.Remove(id, out var reply))

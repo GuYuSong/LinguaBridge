@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace LinguaBridge;
 
 /// <summary>Claude Code's stream-json format, also spoken by Cage. One process is one chat.</summary>
-internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
+internal sealed partial class ClaudeAdapter(TextWriter agent, TextWriter client, Originals originals, CancellationToken closing)
     : StreamingAdapter(agent, client, originals, closing)
 {
     /// <summary>Claude only tells the real name of the chat with its first message.</summary>
@@ -21,6 +22,8 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
     protected override JsonNode? PromptOf(JsonObject message) =>
         message.Text("type") == "user" && !IsSecondary(message) && message["message"].Text("role") == "user" ? message["message"]!["content"] : null;
 
+    protected override void Identify(Turn turn, JsonObject message, string chat) => turn.Prompt = message.Text("uuid");
+
     /// <summary>There is no reply to a prompt that could carry an error. The process ends, and the client shows this text.</summary>
     protected override Task Reject(JsonObject message, string reason) => throw new BridgeError(reason);
 
@@ -31,8 +34,9 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
 
     protected override async Task<bool> Handle(JsonObject message)
     {
-        if (IsSecondary(message)) return false;
         var type = message.Text("type");
+        await NoteProgress(message, type);
+        if (IsSecondary(message)) return false;
         if (type == "prompt_suggestion" && message.Text("suggestion") is { } suggestion && CurrentOptions() is { Enabled: true } options)
         {
             _ = Suggest(message, suggestion, options);
@@ -40,8 +44,9 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
         }
         if (!Turns.TryGetValue(Chat, out var turn))
         {
-            if (type is not ("stream_event" or "assistant")) return false;
-            turn = Begin(Chat);
+            if (type is not ("stream_event" or "assistant" or "control_request" or "result")) return false;
+            turn = Next(Chat) ?? (type is "stream_event" or "assistant" ? Begin(Chat) : null);
+            if (turn == null) return false;
         }
         if (message.Text("session_id") is { } session) turn.Chat = session;
         if (type == "result") Turns.TryRemove(Chat, out _);
@@ -70,6 +75,27 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
     }
 
     /// <summary>
+    /// Finds out which prompts Claude has taken up. One that is sent during a turn can become a part of it, or end it and get
+    /// an answer of its own. Claude repeats a prompt as soon as it begins with it, and lists those of a turn at its end.
+    /// </summary>
+    async Task NoteProgress(JsonObject message, string? type)
+    {
+        switch (type)
+        {
+            case "user" when message.Text("uuid") is { } prompt:
+                await TakeUp(prompt);
+                break;
+            case "result":
+                foreach (var prompt in (message["user_message_uuids"] as JsonArray ?? []).OfType<JsonValue>())
+                    if (prompt.TryGetValue<string>(out var id)) await TakeUp(id);
+                break;
+            case "command_lifecycle" when message.Text("state") is "cancelled" or "discarded" or "refused" && message.Text("command_uuid") is { } prompt:
+                Withdraw(prompt);
+                break;
+        }
+    }
+
+    /// <summary>
     /// Claude suggests the next prompt after a turn. The user may write something else meanwhile, so nothing waits for its
     /// translation. If it comes too late, Orca never hears of it.
     /// </summary>
@@ -80,11 +106,20 @@ internal sealed class ClaudeAdapter(TextWriter agent, TextWriter client, Origina
         await ToClient.Write(message);
     }
 
+    /// <summary>What Orca puts before the reason why the user has declined something.</summary>
+    [GeneratedRegex(@"\AThe user [^\n]{1,80} and said:\n")]
+    private static partial Regex BeforeReason { get; }
+
     protected override async Task<bool> Restore(JsonObject message)
     {
         if (message.Text("type") != "control_response" || message["response"] is not JsonObject response || response.Text("request_id") is not { } id
-            || !inquiries.TryRemove(id, out var inquiry)
-            || response["response"] is not JsonObject decision || decision["updatedInput"] is not JsonObject input) return false;
+            || response["response"] is not JsonObject decision) return false;
+        if (decision.Text("message") is { } reason && BeforeReason.Match(reason) is { Success: true } before && Turns.TryGetValue(Chat, out var asking))
+        {
+            decision["message"] = before.Value + await asking.Say(reason[before.Length..]);
+            return true;
+        }
+        if (!inquiries.TryRemove(id, out var inquiry) || decision["updatedInput"] is not JsonObject input) return false;
         input["questions"] = inquiry.Questions;
         if (input["answers"] is JsonObject answers) input["answers"] = await inquiry.Restore(answers);
         return true;

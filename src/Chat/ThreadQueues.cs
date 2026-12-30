@@ -11,6 +11,8 @@ internal sealed class ThreadQueues
     readonly Dictionary<string, Task> last = [];
     readonly SemaphoreSlim slots = new(MaxWaiting);
 
+    internal bool IsBusy => slots.CurrentCount < MaxWaiting;
+
     /// <summary>Only called by the one task that reads the connection.</summary>
     internal async Task Add(string thread, Func<Task> work)
     {

@@ -47,6 +47,17 @@ internal sealed class PathTests : TranslationTest
     public Task Linux_and_relative(string marked) => AssertProtected(marked);
 
     [TestMethod]
+    [DataRow("把〔/Users/nobody/文档/a.txt〕打开")]
+    [DataRow("打开〔/Users/nobody/项目/报告.docx〕看看")]
+    [DataRow("〔~/Library/Logs/app〕太大了")]
+    [DataRow("看看〔~/.linguabridge/t3-frontend〕下面有什么")]
+    [DataRow("把〔/Applications/Nowhere.app/Contents/Info.plist〕打开")]
+    [DataRow("把〔/Library/Fonts/a.ttf〕删掉")]
+    [DataRow("从〔/Volumes/Data/demo〕里面拷过来")]
+    [DataRow("把〔/private/tmp/nowhere/a.log〕清空")]
+    public Task Mac(string marked) => AssertProtected(marked);
+
+    [TestMethod]
     [DataRow("看看〔https://github.com/a/b/issues〕里面有没有类似的问题")]
     [DataRow("视频需要〔https://〕才可以")]
     [DataRow("可以通过设置支持〔http://〕吗")]

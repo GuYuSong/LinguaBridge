@@ -7,14 +7,14 @@ internal static class Install
     internal const string DefaultKeyVariable = "LINGUABRIDGE_API_KEY";
 
     /// <summary>The same program is installed under several names. The name decides which client it stands in for.</summary>
-    internal const string CodexCommand = "LinguaBridge.exe", T3Command = "LinguaBridge.T3.exe";
+    internal static readonly string CodexCommand = Programs.FileName("LinguaBridge"), T3Command = Programs.FileName("LinguaBridge.T3");
 
     internal static readonly string Version = typeof(Install).Assembly.GetName().Version!.ToString(3);
 
-    internal static readonly string Home = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+    internal static readonly string Home = Programs.RealPath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(
         Environment.GetEnvironmentVariable("LINGUABRIDGE_HOME") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(LocalPath.LocalAppData, "LinguaBridge")));
+            : Programs.DefaultHome)));
 
     /// <summary>The file this process was started from.</summary>
     internal static string Program => Environment.ProcessPath!;
@@ -25,7 +25,7 @@ internal static class Install
     internal static string Originals => Path.Combine(Home, "originals");
     internal static string Models => Path.Combine(Home, "models");
     internal static string Runtime => Path.Combine(Home, "runtime");
-    internal static string LlamaServer => Path.Combine(Runtime, "llama-server.exe");
+    internal static string LlamaServer => Path.Combine(Runtime, Programs.FileName("llama-server"));
     internal static string DefaultModel => Path.Combine(Runtime, "Hy-MT3-1.8B-Q8_0.gguf");
     internal static string Frontend => Path.Combine(Home, "t3-frontend");
     internal static string OrcaPlugin => Path.Combine(Home, "orca-plugin");
@@ -38,8 +38,9 @@ internal static class Install
     /// </summary>
     internal static bool IsBridge(string path)
     {
-        var name = Path.GetFileName(path);
-        return name.StartsWith("LinguaBridge.", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith("-bridge.exe", StringComparison.OrdinalIgnoreCase);
+        return IsOurName(Path.GetFileName(path)) || Programs.TargetOf(path) is { } target && IsOurName(Path.GetFileName(target));
+
+        static bool IsOurName(string name) => LocalPath.Same(name, CodexCommand)
+            || name.StartsWith("LinguaBridge.", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-bridge.exe", StringComparison.OrdinalIgnoreCase);
     }
 }

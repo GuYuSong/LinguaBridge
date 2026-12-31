@@ -1,6 +1,6 @@
 namespace LinguaBridge;
 
-/// <summary>The console menu behind 管理翻译.cmd. It works without T3 and Orca, and is the way back when one of them does not start.</summary>
+/// <summary>The console menu behind 管理翻译.cmd and 管理翻译.command. It works without T3 and Orca, and is the way back when one of them does not start.</summary>
 internal static class ManageMenu
 {
     internal static async Task Run()
@@ -128,7 +128,7 @@ internal static class ManageMenu
         Show("T3 自定义前端   " + Install.Frontend, ConsoleColor.Cyan);
         if (!T3Settings.UsesOurFrontend)
         {
-            Show("请在 T3 按 Alt，选择 View → Use Custom Frontend…，粘贴上面的目录。");
+            Show(T3App.MenuHint + "选择 View → Use Custom Frontend…，粘贴上面的目录。");
             Show("核对路径后选择 Trust and Use。T3 会记住你的选择。", ConsoleColor.Yellow);
         }
         Show("新会话直接选择原来的编程供应商，点回复箭头旁的翻译图标查看原文。");
@@ -146,7 +146,7 @@ internal static class ManageMenu
             Show("    " + agents[i].Command, ConsoleColor.DarkCyan);
         }
         if (!int.TryParse(Ask("   需要指定原版程序时输入编号，回车返回"), out var number) || number < 1 || number > agents.Count) return;
-        if (AskPath("   原版 EXE 完整路径，输入 - 恢复自动查找，回车取消") is not { Length: > 0 } path) return;
+        if (AskPath("   原版程序的完整路径，输入 - 恢复自动查找，回车取消") is not { Length: > 0 } path) return;
         Agent.SetProgram(options, agents[number - 1].Id, path == "-" ? "" : path);
         Show("已保存，新开的 Chat 会话生效。", ConsoleColor.Green);
     }

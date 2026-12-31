@@ -87,7 +87,7 @@ function Message() {
 function InstallHint({ program }: { program: string }) {
   return (
     <Stack gap="sm">
-      <Callout tone="warning" title="请先安装本机翻译程序"><Text>运行「安装或更新.cmd」后，点击右上角的刷新按钮。</Text></Callout>
+      <Callout tone="warning" title="请先安装本机翻译程序"><Text>运行安装程序后，点击右上角的刷新按钮。</Text></Callout>
       <Text size="sm" muted>程序位置</Text>
       <CodeView code={program} wrap/>
     </Stack>

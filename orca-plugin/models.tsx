@@ -183,7 +183,7 @@ function AddModel() {
     set(isAddingModel, false)
     resetSearch()
   }
-  /** The client of Grok Build has a sign-in of its own. If that is missing, LinguaBridge.exe opens the browser for it. */
+  /** The client of Grok Build has a sign-in of its own. If that is missing, LinguaBridge opens the browser for it. */
   const connectGrok = async () => {
     if (!await work({ op: 'connect' })) return
     const found = await plugin.request('catalog', { source: 'client' }).catch(() => [])

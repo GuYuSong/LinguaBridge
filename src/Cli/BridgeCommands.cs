@@ -1,7 +1,7 @@
 namespace LinguaBridge;
 
 /// <summary>
-/// The commands behind <c>LinguaBridge.exe bridge</c>, for the installer, the .cmd files, the Orca plugin and scripts.
+/// The commands behind <c>LinguaBridge bridge</c>, for the installer, the files to double-click, the Orca plugin and scripts.
 /// Except for the menu and translated text, each prints one JSON document, or an error and exit code 1.
 /// </summary>
 internal static class BridgeCommands
@@ -118,7 +118,7 @@ internal static class BridgeCommands
                 return new
                 {
                     state.File, state.Connected, state.AutoStart, state.InstanceId, frontend = Install.Frontend, prepared = FrontendBuilder.IsReady,
-                    running = FrontendService.IsRunning, desktopVersion = FrontendBuilder.T3Version, customFrontendSelected = T3Settings.UsesOurFrontend
+                    running = FrontendService.IsRunning, desktopVersion = T3App.Version, customFrontendSelected = T3Settings.UsesOurFrontend
                 };
             case ["prepare"]:
                 return FrontendBuilder.Build();

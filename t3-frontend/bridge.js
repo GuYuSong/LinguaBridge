@@ -288,7 +288,7 @@ function findLauncher(providers, settings, status) {
   return providers.find(({ instanceId, driver, enabled }) => {
     const command = settings?.providerInstances?.[instanceId]?.config?.binaryPath
     return driver === 'codex' && enabled !== false
-      && (/[\\/]LinguaBridge\.T3\.exe$/i.test(command || '') || instanceId === status?.instanceId || !command && instanceId === 'codex')
+      && (/[\\/]LinguaBridge\.T3(\.exe)?$/i.test(command || '') || instanceId === status?.instanceId || !command && instanceId === 'codex')
   })?.instanceId
 }
 

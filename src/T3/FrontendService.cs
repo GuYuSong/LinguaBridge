@@ -16,8 +16,7 @@ internal sealed class FrontendService
     static readonly TimeSpan RequestLimit = TimeSpan.FromSeconds(200);
 
     static string LinkPath => Path.Combine(Install.Frontend, "bridge-link.json");
-    static string Gate => @"Local\LinguaBridge-T3-" + Fingerprint.OfText(Install.Home.ToUpperInvariant());
-    static string StopSignal => Gate + "-stop";
+    static string Name => "LinguaBridge-T3-" + Fingerprint.OfText(Install.Home.ToUpperInvariant());
 
     readonly string secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     readonly string session = Guid.NewGuid().ToString("N");
@@ -32,17 +31,17 @@ internal sealed class FrontendService
     {
         get
         {
-            if (!BackgroundService.IsRunning(Gate)) return false;
+            if (!Gate.IsTaken(Name)) return false;
             try
             {
                 return Json.Parse(File.ReadAllText(LinkPath)).Text("session") is { } session
-                    && Guid.TryParseExact(session, "N", out _) && BackgroundService.IsRunning(Gate + "-" + session);
+                    && Guid.TryParseExact(session, "N", out _) && Gate.IsTaken(Name + "-" + session);
             }
             catch { return false; }
         }
     }
 
-    internal static Task<bool> EnsureRunning() => BackgroundService.Ensure(Gate, () => IsRunning, () =>
+    internal static Task<bool> EnsureRunning() => BackgroundService.Ensure(Name, () => IsRunning, () =>
     {
         // Proxy settings and the variables that hold translation keys. Other credentials stay behind.
         List<string> keep = ["PATH", "T3CODE_HOME", "T3CODE_DESKTOP_EXE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", Install.DefaultKeyVariable];
@@ -63,31 +62,27 @@ internal sealed class FrontendService
     {
         if (!FrontendBuilder.SupportsInstalledT3 || !FrontendBuilder.IsReady) FrontendBuilder.Build();
         if (!await EnsureRunning()) throw new BridgeError("启动本机翻译服务失败。可运行 bridge t3 serve 查看具体原因。");
-        if (!openT3) return;
-        var program = FrontendBuilder.T3Program;
-        using var t3 = Process.Start(new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(program)! });
+        if (openT3) T3App.Open();
     }
 
     internal static async Task Stop()
     {
-        if (!EventWaitHandle.TryOpenExisting(StopSignal, out var signal)) return;
-        using (signal) signal.Set();
-        for (var i = 0; i < 60 && BackgroundService.IsRunning(Gate); i++) await Task.Delay(80);
-        if (BackgroundService.IsRunning(Gate)) throw new BridgeError("翻译服务仍在退出，请稍后重试");
+        if (!StopSignal.Send(Name)) return;
+        for (var i = 0; i < 60 && Gate.IsTaken(Name); i++) await Task.Delay(80);
+        if (Gate.IsTaken(Name)) throw new BridgeError("翻译服务仍在退出，请稍后重试");
     }
 
     /// <summary>The service process itself (<c>bridge t3 serve</c>).</summary>
     internal async Task Serve()
     {
         if (!FrontendBuilder.IsReady) throw new BridgeError("请先生成 T3 自定义前端");
-        using var gate = new Mutex(false, Gate, out var isFirst);
-        if (!isFirst) return;
-        using var ownSession = new Mutex(false, Gate + "-" + session);
-        using var signal = new EventWaitHandle(false, EventResetMode.ManualReset, StopSignal);
+        using var gate = new Gate(Name);
+        if (!gate.IsMine) return;
+        using var ownSession = new Gate(Name + "-" + session);
+        using var signal = StopSignal.Listen(Name, stopping.Cancel);
         listener.Prefixes.Add($"http://127.0.0.1:{port}/");
         try { listener.Start(); }
         catch (HttpListenerException error) { throw new BridgeError($"本机回环服务启动失败（{error.ErrorCode}）"); }
-        var waiting = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => stopping.Cancel(), null, Timeout.Infinite, executeOnlyOnce: true);
         try
         {
             using var stop = stopping.Token.Register(listener.Stop);
@@ -97,7 +92,6 @@ internal sealed class FrontendService
         catch when (stopping.IsCancellationRequested) { /* Stopping the listener ends the wait for the next request. */ }
         finally
         {
-            waiting.Unregister(null);
             try { await RemoveLink(); }
             finally { listener.Close(); }
         }

@@ -18,7 +18,7 @@ internal enum ClientKind { Codex, Claude, Cage, Antigravity, Grok, Cursor, Pi, D
 internal sealed partial record ProviderRoute(
     ClientKind Client, string Program, string? AccountFolder = null, string? WorkFolder = null, string? Script = null)
 {
-    internal static bool IsCage(string? program) => LocalPath.IsNamed(program, "cage.exe");
+    internal static bool IsCage(string? program) => LocalPath.IsNamed(program, Programs.FileName("cage"));
 
     internal static ProviderRoute Resolve(HostModel model)
     {
@@ -39,24 +39,23 @@ internal sealed partial record ProviderRoute(
             case "codex":
                 RequireShareable(config);
                 var codex = isOrca ? CodexClient.Find(options.CodexPath) : T3Startup.NativeCodex(command);
-                if (!LocalPath.IsNamed(codex, "codex.exe")) throw new BridgeError("需要原版 codex.exe");
+                if (!LocalPath.IsNamed(codex, CodexClient.FileName)) throw new BridgeError("需要原版 " + CodexClient.FileName);
                 return new(ClientKind.Codex, codex, account);
             case "claudeAgent" or "claude" or "cage":
-                if (IsCage(command) || LocalPath.IsNamed(command, "claude-cage.exe"))
-                    return new(ClientKind.Cage, Find(command, "claude-cage.exe", "cage.exe"), WorkFolder: CageFolder());
+                if (IsCage(command) || LocalPath.IsNamed(command, Programs.FileName("claude-cage")))
+                    return new(ClientKind.Cage, Find(command, "claude-cage", "cage"), WorkFolder: CageFolder());
                 if (model.Driver == "cage" || LocalPath.Same(model.Instance, "cage")) throw new BridgeError("Cage 原生命令不可用");
-                return new(ClientKind.Claude, Find(command, "claude.exe"), account);
+                return new(ClientKind.Claude, Find(command, "claude"), account);
             case "antigravity":
-                return new(ClientKind.Antigravity, Find(command, "agy.exe"), Folder(config.Text("profileDirectory")) ?? account);
+                return new(ClientKind.Antigravity, Find(command, "agy"), Folder(config.Text("profileDirectory")) ?? account);
             case "grok":
-                return new(ClientKind.Grok, Find(command, "grok.exe"), account);
+                return new(ClientKind.Grok, Find(command, "grok"), account);
             case "cursor":
                 return CursorClient.Find();
             case "pi":
-                return new(ClientKind.Pi, Find(command, "pi.exe"), account);
+                return new(ClientKind.Pi, Find(command, "pi"), account);
             case "dsh" when isOrca:
-                var harness = Path.Combine(LocalPath.LocalAppData, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe");
-                return File.Exists(harness) ? new(ClientKind.DeepSeek, harness) : throw new BridgeError("未找到 DeepSeek Harness");
+                return Programs.Exists(Programs.DeepSeek) ? new(ClientKind.DeepSeek, Programs.DeepSeek) : throw new BridgeError("未找到 DeepSeek Harness");
             default:
                 throw new BridgeError("此驱动没有可用的无工具文本接口");
         }
@@ -97,17 +96,14 @@ internal sealed partial record ProviderRoute(
     /// <summary>Finds a client by its configured path, or by name in the usual places when only a name or nothing is configured.</summary>
     static string Find(string? configured, params string[] names)
     {
-        var isPath = !string.IsNullOrEmpty(configured)
-            && !names.Any(name => LocalPath.Same(configured, name) || LocalPath.Same(configured, Path.GetFileNameWithoutExtension(name)));
+        var files = names.Select(Programs.FileName).ToArray();
+        var isPath = !string.IsNullOrEmpty(configured) && !names.Concat(files).Any(name => LocalPath.Same(configured, name));
         if (isPath)
-            return LocalPath.IsLocal(configured) && names.Any(name => LocalPath.IsNamed(configured, name)) && File.Exists(configured)
+            return LocalPath.IsLocal(configured) && files.Any(file => LocalPath.IsNamed(configured, file)) && Programs.Exists(configured)
                 ? configured
                 : throw new BridgeError("找不到该实例的原生命令，或命令不支持纯文本调用");
-        return LocalPath.SearchFolders(
-                Path.Combine(LocalPath.Profile, ".local", "bin"), Path.Combine(LocalPath.LocalAppData, "agy", "bin"),
-                Path.Combine(LocalPath.Profile, ".grok", "bin"))
-            .SelectMany(folder => names.Select(name => Path.Combine(folder, name))).FirstOrDefault(File.Exists)
-            ?? throw new BridgeError($"未找到 {names[0]}");
+        return LocalPath.SearchFolders(Programs.ToolFolders).SelectMany(folder => files.Select(file => Path.Combine(folder, file)))
+            .FirstOrDefault(Programs.Exists) ?? throw new BridgeError($"未找到 {files[0]}");
     }
 
     /// <summary>

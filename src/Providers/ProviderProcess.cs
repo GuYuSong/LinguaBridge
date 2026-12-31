@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
 
 namespace LinguaBridge;
 
@@ -15,7 +14,7 @@ internal sealed class ProviderProcess : IDisposable
         ["PATH", "HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "USERDOMAIN", "USERNAME", "PATHEXT"];
 
     readonly Process process;
-    readonly SafeFileHandle? job;
+    readonly IDisposable? job;
     readonly bool ownsFolder;
 
     /// <summary>Where it runs. Without a folder in the command, that is an empty one, so that it finds no project, instructions or files.</summary>

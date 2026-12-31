@@ -12,9 +12,7 @@ internal static class ProviderCatalog
     /// <summary>The last list of the client of Grok Build, which only exists after the user has connected it.</summary>
     static string ClientPath => Path.Combine(Install.Home, "grok-models.json");
 
-    static string Orca => Path.Combine(LocalPath.LocalAppData, "Programs", "Orca", "resources", "bin", "orca.exe");
-
-    internal static bool HasOrca => File.Exists(Orca);
+    internal static bool HasOrca => File.Exists(Programs.Orca);
 
     /// <summary>
     /// T3's window sends the public part of its list. Orca's panel gets what T3 has stored of it. Everything that matters
@@ -54,7 +52,7 @@ internal static class ProviderCatalog
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(TimeSpan.FromSeconds(70));
         var answer = await ProviderProcess.Run(
-            ProviderProcess.Command(Orca, ["agent", "models", "--environment", "local", "--json"], Install.Home),
+            ProviderProcess.Command(Programs.Orca, ["agent", "models", "--environment", "local", "--json"], Install.Home),
             "", "读取 Orca 模型失败，请确认 Orca 已打开", limit.Token);
         if (Json.Parse(answer)["result"] is not JsonArray providers) throw new BridgeError("没有收到 Orca 模型列表");
         Store(OrcaPath, new { providers });

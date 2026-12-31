@@ -39,17 +39,49 @@ jobs:
           path: LinguaBridge-*.zip
           if-no-files-found: error
 
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: sh build.sh arm64 x64
+      - run: dotnet test tests
+        env:
+          LINGUABRIDGE_TEST_PROGRAM: ${{ github.workspace }}/bin/osx-arm64/LinguaBridge
+
+      - name: Package
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/LinguaBridge.csproj)
+          folder="LinguaBridge-$version-macos"
+          mkdir -p "package/$folder"
+          cp -R bin licenses orca-plugin install.sh runtime-files-macos-*.sha256 LICENSE 使用说明.md *.command "package/$folder"
+          # A checkout from Windows does not mark them as programs.
+          chmod +x "package/$folder"/*.command "package/$folder/install.sh"
+          tar -czf "$folder.tar.gz" -C package "$folder"
+
+      - name: Install from the package
+        run: sh package/*/install.sh --skip-model
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: LinguaBridge-*-macos.tar.gz
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: package
-      - run: gh release create "$GITHUB_REF_NAME" LinguaBridge-*.zip --verify-tag --generate-notes
+          pattern: package*
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" LinguaBridge-*.zip LinguaBridge-*-macos.tar.gz --verify-tag --generate-notes
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

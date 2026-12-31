@@ -40,7 +40,7 @@ const PROGRESS: Record<Job['op'], string> = {
   'api-model': '请确认接口，随后测试双向翻译…',
   'local-model': '请选择本机模型，随后进行双向自检…',
   'connect': '正在连接 Grok Build。尚未登录时会打开浏览器，请在 3 分钟内完成登录…',
-  'agent': '请选择原版 EXE…'
+  'agent': '请在打开的窗口中选择原版程序…'
 }
 
 /** Runs a job and returns whether it has succeeded. */

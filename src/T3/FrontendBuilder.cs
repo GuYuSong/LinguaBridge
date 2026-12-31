@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 
@@ -21,24 +20,7 @@ internal static class FrontendBuilder
 
     static string MarkerPath => Path.Combine(Install.Frontend, Marker);
 
-    /// <summary>The installed T3 Code. T3CODE_DESKTOP_EXE points to one in an unusual place.</summary>
-    internal static string T3Program
-    {
-        get
-        {
-            if (Environment.GetEnvironmentVariable("T3CODE_DESKTOP_EXE") is { Length: > 0 } custom)
-                return Path.IsPathFullyQualified(custom) && custom.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                    ? custom
-                    : throw new BridgeError("T3CODE_DESKTOP_EXE 需要 T3 Code 的完整程序路径");
-            var folder = Path.Combine(LocalPath.LocalAppData, "Programs", "t3code");
-            string beta = Path.Combine(folder, "T3 Code (Beta).exe"), stable = Path.Combine(folder, "T3 Code.exe");
-            return !File.Exists(beta) && File.Exists(stable) ? stable : beta;
-        }
-    }
-
-    internal static string T3Version => File.Exists(T3Program) ? FileVersionInfo.GetVersionInfo(T3Program).FileVersion ?? "未知" : "未安装";
-
-    internal static bool SupportsInstalledT3 => T3Version == FrontendPatches.SupportedVersion;
+    internal static bool SupportsInstalledT3 => T3App.Version == FrontendPatches.SupportedVersion;
 
     /// <summary>True when the folder holds the result of exactly this program version.</summary>
     internal static bool IsReady
@@ -57,8 +39,8 @@ internal static class FrontendBuilder
     internal static object Build()
     {
         if (!SupportsInstalledT3)
-            throw new BridgeError($"本版自定义前端匹配 T3 Code {FrontendPatches.SupportedVersion}，当前为 {T3Version}。请先使用 T3 自带前端。");
-        using var t3 = new AsarArchive(Path.Combine(Path.GetDirectoryName(T3Program)!, "resources", "server.asar"), "apps", "server", "dist", "client");
+            throw new BridgeError($"本版自定义前端匹配 T3 Code {FrontendPatches.SupportedVersion}，当前为 {T3App.Version}。请先使用 T3 自带前端。");
+        using var t3 = new AsarArchive(T3App.Archive, "apps", "server", "dist", "client");
         var changed = FrontendPatches.Create(t3);
         var page = FrontendPatches.Page(t3, BuildId, OwnFiles.Where(name => name.EndsWith(".js")));
 

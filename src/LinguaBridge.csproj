@@ -1,8 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Without a runtime, the program is built for the computer that builds it. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == ''">
+    <RuntimeIdentifier Condition="$([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+  </PropertyGroup>
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>LinguaBridge</AssemblyName>
     <RootNamespace>LinguaBridge</RootNamespace>
     <Version>1.5.0</Version>
@@ -16,12 +20,14 @@
     <NuGetAudit>false</NuGetAudit>
     <DebugType>none</DebugType>
     <PublishSingleFile>true</PublishSingleFile>
+    <!-- T3 and Orca start the program without the variables of a terminal. On macOS, it would then not find a .NET from Homebrew. -->
     <SelfContained>false</SelfContained>
+    <SelfContained Condition="$(RuntimeIdentifier.StartsWith('osx'))">true</SelfContained>
+    <!-- Otherwise it would also download ASP.NET, which is not used. -->
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
   </PropertyGroup>
+  <Import Project="Platform.props" />
   <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
-      <_Parameter1>windows</_Parameter1>
-    </AssemblyAttribute>
     <!-- Every file in t3-frontend ships inside the program and is written beside T3's own files. -->
     <EmbeddedResource Include="../t3-frontend/*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>

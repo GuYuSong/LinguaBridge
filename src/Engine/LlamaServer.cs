@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
-using Microsoft.Win32.SafeHandles;
 
 namespace LinguaBridge;
 
@@ -15,7 +14,7 @@ internal sealed class LlamaServer(string model) : IModelServer
     readonly SemaphoreSlim slots = new(ParallelRequests), starting = new(1);
     Uri completions = null!;
     Process? process;
-    SafeFileHandle? job;
+    IDisposable? job;
 
     public async Task<string> Complete(ModelQuery query, CancellationToken cancel)
     {

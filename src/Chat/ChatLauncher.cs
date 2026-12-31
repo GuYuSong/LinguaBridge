@@ -38,17 +38,15 @@ internal static class ChatLauncher
             : agent != null ? agent.FindProgram(options ?? SettingsStore.Load())
             : CodexClient.Find(options?.CodexPath);
         // T3 translates in its frontend. Every other chat runs through us, because translation can be turned on while it is open.
-        var translates = isChat && !isT3;
+        if (!isChat || isT3) return await PassThrough.Run(program, arguments);
         var start = new ProcessStartInfo(program, arguments)
         {
-            UseShellExecute = false, CreateNoWindow = translates, RedirectStandardInput = translates, RedirectStandardOutput = translates,
-            StandardInputEncoding = translates ? TextFile.Utf8 : null, StandardOutputEncoding = translates ? TextFile.Utf8 : null
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+            StandardInputEncoding = TextFile.Utf8, StandardOutputEncoding = TextFile.Utf8
         };
         using var process = Process.Start(start) ?? throw new BridgeError("无法启动原版编程工具");
         using var job = ProcessJob.Attach(process, freeDescendants: true);
-        if (translates) return await Translate(process, agent);
-        await process.WaitForExitAsync();
-        return process.ExitCode;
+        return await Translate(process, agent);
     }
 
     static async Task<int> Translate(Process process, Agent? agent)

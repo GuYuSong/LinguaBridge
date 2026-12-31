@@ -24,11 +24,7 @@ internal sealed class DeepSeekFolder : IDisposable
     }
 
     /// <summary>Starts the command line tool inside the desktop program. Orca also uses this profile, the only one with the user's sign-in.</summary>
-    internal string[] Arguments(string program) =>
-    [
-        "--expose-internals", Path.Combine(Path.GetDirectoryName(program)!, "resources", "app.asar", "dsh", "node_modules",
-            "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js"), "--profile", "acp", "--patch", Patch
-    ];
+    internal string[] Arguments(string program) => [.. Programs.DeepSeekArguments(program), "--profile", "acp", "--patch", Patch];
 
     /// <summary>Deletes what was kept of a session that has ended.</summary>
     internal void Forget(string session)

@@ -19,7 +19,7 @@ internal static partial class TextPatterns
     const string Argument = @"""[^""\r\n]*""|'[^'\r\n]*'|[^()""'\r\n-[\p{L}-[a-zA-Z]]]";
 
     /// <summary>The ends of file names. They tell where a name is that does not consist of English letters.</summary>
-    const string FileType = "(?i:md|txt|log|csv|jsonc?|xml|ya?ml|toml|ini|cfg|conf|env|lock|cmd|bat|ps1|sh|exe|dll|msi|lnk|reg|zip|rar|7z|gz|apk|docx?|xlsx?|pptx?|pdf|psd|fbx"
+    const string FileType = "(?i:md|txt|log|csv|jsonc?|xml|ya?ml|toml|ini|cfg|conf|env|lock|cmd|bat|ps1|sh|command|exe|dll|msi|lnk|reg|app|dmg|pkg|plist|dylib|zip|rar|7z|gz|apk|docx?|xlsx?|pptx?|pdf|psd|fbx"
         + "|png|jpe?g|gif|svg|webp|ico|mp[34]|wav|html?|s?css|vue|m?[jt]sx?|cs|csproj|slnx?|c|cc|cpp|hp?p?|py|java|kt|go|rs|rb|php|lua|swift|sql|proto|uasset|umap|uproject|uplugin|us[fh]|gguf)";
 
     // ---- lines
@@ -51,7 +51,7 @@ internal static partial class TextPatterns
     internal static partial Regex CodeLine { get; }
 
     [GeneratedRegex(
-        @"^(?:git|p4|npm|npx|pnpm|yarn|cargo|pip|dotnet|python3?|cmake|curl|ssh|node|cd|powershell|pwsh|codex|orca|t3)\s+[a-zA-Z0-9_\-./:]+(?:\s+.*)?$", Plain, Timeout)]
+        @"^(?:git|p4|npm|npx|pnpm|yarn|brew|cargo|pip|dotnet|python3?|cmake|curl|ssh|node|cd|powershell|pwsh|codex|orca|t3)\s+[a-zA-Z0-9_\-./:]+(?:\s+.*)?$", Plain, Timeout)]
     internal static partial Regex CommandLine { get; }
 
     /// <summary>
@@ -100,7 +100,7 @@ internal static partial class TextPatterns
             |(?<![A-Za-z0-9_.@~\-/\\])[A-Za-z0-9_.@~\-]+[/\\](?:(?![\w.@~\-]*\.[A-Za-z0-9]+{{Foreign}})[\w.@~\-]+[/\\])*(?:(?:[A-Za-z0-9_.\-]+(?<!\.{{FileType}})(?!{{NameBorders.BehindPath}}))?{{Foreign}}[\w.\-]*?{{NameBorders.Addition}}|[A-Za-z0-9_.\-]*?)\.{{FileType}}(?::[0-9]+){0,2}(?![A-Za-z0-9_])
             # the same without an English folder in front. "作业-2.pdf", "试题A.pdf" and "日志v1.2.md" are names, but "重写a.cs" is not,
             # "把/home/me/a.cs" is a path behind a word, and "所有.cs" means a type of files
-            |(?:(?<![\w\p{Nl}.@~\-/\\])|\G)(?=[\w\p{Nl}.\-/\\]*{{NameBorders.Addition}}\.[A-Za-z])(?<before>(?>(?:\G(?<!^)(?:[和与及跟或]|以及|还有|或者))?(?:{{NameBorders.BeforeFileName}})?))(?<file>(?:[A-Za-z0-9_\-]{0,60}(?={{Foreign}})[\w\--[a-zA-Z]]{1,60}[/\\](?!(?:home|var|etc|usr|opt|tmp|mnt|media|srv|root|Users|Volumes)/)(?:[\w.\-]{1,80}[/\\]){0,20}[\w.\-]{1,80}?|(?!(?>(?:{{NameBorders.BeforeFileType}}){1,8})\.){{NameBorders.Sign}}{0,80}{{Foreign}}(?:(?:[vV]?[0-9]+[A-Za-z]?|[_\-](?!_)[A-Za-z0-9_\-]*)(?:[._\-][0-9]+)*|[A-Z](?=[(（.](?!(?:cs|js|ts|java|py)(?![A-Za-z]))))?){{NameBorders.Addition}}(?<!{{NameBorders.NoEndOfName}})\.(?!env(?![A-Za-z0-9_])){{FileType}})(?![A-Za-z0-9_])
+            |(?:(?<![\w\p{Nl}.@~\-/\\])|\G)(?=[\w\p{Nl}.\-/\\]*{{NameBorders.Addition}}\.[A-Za-z])(?<before>(?>(?:\G(?<!^)(?:[和与及跟或]|以及|还有|或者))?(?:{{NameBorders.BeforeFileName}})?))(?<file>(?:[A-Za-z0-9_\-]{0,60}(?={{Foreign}})[\w\--[a-zA-Z]]{1,60}[/\\](?!(?:home|var|etc|usr|opt|tmp|mnt|media|srv|root|private|Users|Volumes|Applications|Library|System)/)(?:[\w.\-]{1,80}[/\\]){0,20}[\w.\-]{1,80}?|(?!(?>(?:{{NameBorders.BeforeFileType}}){1,8})\.){{NameBorders.Sign}}{0,80}{{Foreign}}(?:(?:[vV]?[0-9]+[A-Za-z]?|[_\-](?!_)[A-Za-z0-9_\-]*)(?:[._\-][0-9]+)*|[A-Z](?=[(（.](?!(?:cs|js|ts|java|py)(?![A-Za-z]))))?){{NameBorders.Addition}}(?<!{{NameBorders.NoEndOfName}})\.(?!env(?![A-Za-z0-9_])){{FileType}})(?![A-Za-z0-9_])
             # numbers with a scale
             |{{Amount.Pattern}}
             # identifiers with hyphens, language names

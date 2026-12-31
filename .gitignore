@@ -4,6 +4,7 @@ obj/
 
 # Downloads that may lie beside install.ps1
 /llama-*.zip
+/llama-*.tar.gz
 *.gguf
 *.download
 

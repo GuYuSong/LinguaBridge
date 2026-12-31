@@ -6,7 +6,7 @@ namespace LinguaBridge;
 
 /// <summary>
 /// Starts the translation service together with T3. An existing Codex provider gets our launcher as its command.
-/// The launcher wakes the service and hands everything else to the original codex.exe, which is remembered in t3-start.json.
+/// The launcher wakes the service and hands everything else to the original Codex, which is remembered in t3-start.json.
 /// </summary>
 internal static class T3Startup
 {
@@ -21,11 +21,11 @@ internal static class T3Startup
     internal static bool IsLauncher(string? path) =>
         path != null && Path.IsPathFullyQualified(path) && LocalPath.Same(Path.GetFullPath(path), Launcher);
 
-    /// <summary>The codex.exe behind a provider's command, looking through our own launcher.</summary>
+    /// <summary>The Codex behind a provider's command, looking through our own launcher.</summary>
     internal static string NativeCodex(string? command)
     {
         if (IsLauncher(command)) command = ReadRecord().Original;
-        return CodexClient.Find(LocalPath.Same(command, "codex") || LocalPath.Same(command, "codex.exe") ? null : command);
+        return CodexClient.Find(LocalPath.Same(command, "codex") || LocalPath.Same(command, CodexClient.FileName) ? null : command);
     }
 
     static OriginalCommand ReadRecord()
@@ -123,6 +123,7 @@ internal static class T3Startup
             try
             {
                 File.WriteAllBytes(draft, [.. original[..^text.Length], .. updated]);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(draft, File.GetUnixFileMode(FilePath)); // Others may not be allowed to read it.
                 if (LocalPath.IsLink(FilePath) || !File.ReadAllBytes(FilePath).SequenceEqual(original))
                     throw new BridgeError("T3 配置为链接或正在修改，请关闭 T3 后重试");
                 File.Replace(draft, FilePath, null);

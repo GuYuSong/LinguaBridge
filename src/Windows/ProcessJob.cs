@@ -13,7 +13,7 @@ internal static class ProcessJob
 
     /// <param name="child">The process to end together with this one.</param>
     /// <param name="freeDescendants">Programs started by the child may outlive it.</param>
-    internal static SafeFileHandle? Attach(Process child, bool freeDescendants = false)
+    internal static IDisposable? Attach(Process child, bool freeDescendants = false)
     {
         var job = CreateJobObjectW(0, 0);
         var limits = new byte[InformationSize];

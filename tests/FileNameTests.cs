@@ -99,6 +99,8 @@ internal sealed class FileNameTests : TranslationTest
     [TestMethod]
     [DataRow("〔使用说明.md〕里面少了一段")]
     [DataRow("〔安装或更新.cmd〕双击没反应")]
+    [DataRow("〔安装或更新.command〕双击没反应")]
+    [DataRow("〔音乐播放器.app〕打不开")]
     [DataRow("〔更新日志.md〕里面加一条")]
     [DataRow("〔更新日志v1.2.md〕里面写错了")]
     [DataRow("〔检查报告.docx〕还没写")]

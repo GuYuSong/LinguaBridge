@@ -14,11 +14,13 @@ internal sealed record Agent(string Id, string Label, string Program, string Com
 
     static readonly Agent[] All =
     [
-        new("claude", "Claude", "claude.exe", "LinguaBridge.Claude.exe"),
-        new("cage", "Cage", "claude-cage.exe", "LinguaBridge.Cage.exe"),
-        new("antigravity", "Antigravity", "agy.exe", "LinguaBridge.Antigravity.exe"),
-        new("grok", "Grok Build", "grok.exe", "LinguaBridge.Grok.exe")
+        New("claude", "Claude", "claude", "LinguaBridge.Claude"),
+        New("cage", "Cage", "claude-cage", "LinguaBridge.Cage"),
+        New("antigravity", "Antigravity", "agy", "LinguaBridge.Antigravity"),
+        New("grok", "Grok Build", "grok", "LinguaBridge.Grok")
     ];
+
+    static Agent New(string id, string label, string program, string command) => new(id, label, Programs.FileName(program), Programs.FileName(command));
 
     internal sealed record Info(string Id, string Label, string Command, bool Available);
 
@@ -36,7 +38,7 @@ internal sealed record Agent(string Id, string Label, string Program, string Com
     /// <summary>Whether the path may be stored as the original program of a tool.</summary>
     internal static bool Accepts(string id, string? path) =>
         All.FirstOrDefault(agent => agent.Id == id) is { } agent && LocalPath.IsLocal(path)
-        && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !Install.IsBridge(path)
+        && Programs.IsProgramName(path) && !Install.IsBridge(path)
         && !LocalPath.Same(Path.GetFullPath(path), Install.Program)
         && (id != "cage" || LocalPath.IsNamed(path, agent.Program));
 
@@ -50,8 +52,8 @@ internal sealed record Agent(string Id, string Label, string Program, string Com
             updated = updated with { CodexPath = path };
         }
         else if (path == "") updated.AgentPaths.Remove(id);
-        else if (Accepts(id, path) && File.Exists(path)) updated.AgentPaths[id] = path;
-        else throw new BridgeError(id == "cage" ? "Cage 必须指向 claude-cage.exe" : "请选择原版程序的 EXE 文件");
+        else if (Accepts(id, path) && Programs.Exists(path)) updated.AgentPaths[id] = path;
+        else throw new BridgeError(id == "cage" ? "Cage 必须指向 " + Programs.FileName("claude-cage") : "请选择原版程序的可执行文件");
         SettingsStore.Replace(options, updated);
         return updated;
     }
@@ -59,20 +61,23 @@ internal sealed record Agent(string Id, string Label, string Program, string Com
     internal string FindProgram(Options options)
     {
         if (options.AgentPaths.TryGetValue(Id, out var configured))
-            return Accepts(Id, configured) && File.Exists(configured)
+            return Accepts(Id, configured) && Programs.Exists(configured)
                 ? configured
                 : throw new BridgeError($"找不到已选择的 {Label} 启动程序，请检查 agentPaths");
         if (Id == "cage")
         {
             // Cage keeps its sign-in apart from Claude's, so there is no second place to look.
             var cage = Path.Combine(T3Settings.Root, "providers", "cage", Program);
-            return Accepts(Id, cage) && File.Exists(cage) ? cage : throw new BridgeError("未找到 Cage 自己的 claude-cage.exe，不会回退到本机 Claude");
+            return Accepts(Id, cage) && Programs.Exists(cage) ? cage : throw new BridgeError($"未找到 Cage 自己的 {Program}，不会回退到本机 Claude");
         }
-        return LocalPath.SearchFolders(Path.Combine(LocalPath.Profile, ".local", "bin"),
-                Path.Combine(LocalPath.LocalAppData, "agy", "bin"), Path.Combine(LocalPath.Profile, ".grok", "bin"))
-            .Select(folder => Path.Combine(folder, Program)).FirstOrDefault(path => Accepts(Id, path) && File.Exists(path))
+        return LocalPath.SearchFolders(Programs.ToolFolders)
+            .Select(folder => Path.Combine(folder, Program)).FirstOrDefault(path => Accepts(Id, path) && Programs.Exists(path))
             ?? throw new BridgeError($"未找到 {Program}，请在「管理翻译」按 A 选择原始命令");
     }
+
+    /// <summary>The original program of a tool, if there is one.</summary>
+    internal static string? ProgramOf(Options options, string id) =>
+        id == CodexId ? CodexClient.TryFind(options.CodexPath) : All.FirstOrDefault(agent => agent.Id == id)?.TryFindProgram(options);
 
     string? TryFindProgram(Options options)
     {

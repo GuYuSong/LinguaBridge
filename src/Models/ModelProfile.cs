@@ -45,13 +45,8 @@ internal sealed record ModelProfile(string Backend, string Path = "", string Url
         : IsLocal ? File.Exists(Install.LlamaServer) && IsGguf(Path)
         : new Uri(Url).IsLoopback || ReadKey(KeyEnv) != null;
 
-    /// <summary>
-    /// The key in an environment variable, or null. Orca starts its plugins without most variables, so one that is
-    /// set permanently is also read from the Windows settings.
-    /// </summary>
-    internal static string? ReadKey(string? variable) => string.IsNullOrEmpty(variable) ? null
-        : new[] { EnvironmentVariableTarget.Process, EnvironmentVariableTarget.User, EnvironmentVariableTarget.Machine }
-            .Select(target => Environment.GetEnvironmentVariable(variable, target)).FirstOrDefault(key => !string.IsNullOrWhiteSpace(key));
+    /// <summary>The key in an environment variable, or null.</summary>
+    internal static string? ReadKey(string? variable) => string.IsNullOrEmpty(variable) ? null : Surroundings.Variable(variable);
 
     static bool IsGguf(string path)
     {

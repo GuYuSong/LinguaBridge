@@ -79,13 +79,13 @@ internal static class T3Settings
             "cursor" => "Grok Build",
             "grok" => "Grok Build（旧 ACP）",
             "codex" => isManaged || IsCalled("ChatGPT") ? "ChatGPT" : "Codex",
-            "claudeAgent" => IsCalled("Cage") || LocalPath.IsNamed(command, "claude-cage.exe") ? "Cage" : "Claude",
+            "claudeAgent" => IsCalled("Cage") || LocalPath.IsNamed(command, Programs.FileName("claude-cage")) ? "Cage" : "Claude",
             _ => driver
         };
     }
 
-    static bool HasClaude() => LocalPath.SearchFolders(Path.Combine(LocalPath.Profile, ".local", "bin"))
-        .Any(folder => File.Exists(Path.Combine(folder, "claude.exe")) || File.Exists(Path.Combine(folder, "claude.cmd")));
+    static bool HasClaude() => LocalPath.SearchFolders(Programs.ToolFolders)
+        .Any(folder => Programs.Exists(Path.Combine(folder, Programs.FileName("claude"))) || File.Exists(Path.Combine(folder, "claude.cmd")));
 
     static string Printable(string text) => new(text.Where(character => !char.IsControl(character)).Take(120).ToArray());
 }

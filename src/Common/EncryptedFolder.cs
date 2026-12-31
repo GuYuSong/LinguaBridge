@@ -1,7 +1,7 @@
 namespace LinguaBridge;
 
 /// <summary>
-/// A folder with copies of chat messages that only this Windows account can read. Each file is named by a key of 64
+/// A folder with copies of chat messages that only this account of the computer can read. Each file is named by a key of 64
 /// hexadecimal digits, which also takes part in its encryption. Every line of a file is a text of its own.
 /// </summary>
 /// <param name="isCache">Whether files disappear after a week, or earlier when there are too many. All others stay for good.</param>
@@ -37,15 +37,16 @@ internal sealed class EncryptedFolder(string path, string extension, bool isCach
     /// <summary>Adds a text to those under its key. They are not written again.</summary>
     internal void Add(string key, string text) => TextFile.Retry(() =>
     {
-        using var file = Open(key);
+        // Unlike Windows, macOS lets several processes add to a file at once, and they would overwrite each other's text.
+        using var file = Open(key, share: OperatingSystem.IsWindows() ? FileShare.Read : FileShare.None);
         Add(file, key, text);
     });
 
     /// <summary>Opens a file for adding texts to it. Others can read it meanwhile, but not change or delete it.</summary>
-    internal FileStream Open(string key, FileOptions options = FileOptions.None)
+    internal FileStream Open(string key, FileOptions options = FileOptions.None, FileShare share = FileShare.Read)
     {
         Directory.CreateDirectory(path);
-        return new(PathOf(key), FileMode.Append, FileAccess.Write, FileShare.Read, 1, options);
+        return new(PathOf(key), FileMode.Append, FileAccess.Write, share, 1, options);
     }
 
     /// <summary>Adds a text to an open file. It begins a new line, so that one that a power failure has cut off spoils no other.</summary>
@@ -85,6 +86,14 @@ internal sealed class EncryptedFolder(string path, string extension, bool isCach
 
     /// <summary>The keys of all files, the latest first.</summary>
     internal IEnumerable<string> Keys() => Files().Where(file => !IsExpired(file)).Select(file => Path.GetFileNameWithoutExtension(file.Name));
+
+    /// <summary>Removes the files that no process has open. macOS would let us delete the others too, so each is opened first.</summary>
+    internal void RemoveUnused()
+    {
+        foreach (var file in Files())
+            try { new FileStream(file.FullName, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose).Dispose(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* In use. */ }
+    }
 
     /// <summary>Removes everything, or what is too old or too much.</summary>
     internal void RemoveFiles(bool all)

@@ -1,0 +1,15 @@
+<!-- The folders Windows and Mac contain the same classes. The program and its tests compile one of them. -->
+<Project>
+  <PropertyGroup>
+    <IsForWindows>$([MSBuild]::IsOSPlatform('Windows'))</IsForWindows>
+    <IsForWindows Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier.StartsWith('win'))</IsForWindows>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="$(MSBuildThisFileDirectory)Mac/**;Mac/**" Condition="$(IsForWindows)" />
+    <Compile Remove="$(MSBuildThisFileDirectory)Windows/**" Condition="!$(IsForWindows)" />
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1 Condition="$(IsForWindows)">windows</_Parameter1>
+      <_Parameter1 Condition="!$(IsForWindows)">macos</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

@@ -180,7 +180,7 @@ export class MorePage {
       panel.button('选择程序', () => configure(agent, false), 'cb-link'),
       panel.button('自动查找', () => configure(agent, true), 'cb-link'),
       panel.button('复制命令', () => copy(agent), 'cb-copy')), agent.available ? '已找到' : '未配置')))
-    const configure = (agent, reset) => panel.run(reset ? '正在恢复自动查找…' : '请选择原版 EXE…', async () => {
+    const configure = (agent, reset) => panel.run(reset ? '正在恢复自动查找…' : '请在打开的窗口中选择原版程序…', async () => {
       show(await api({ op: 'agent', id: agent.id, reset }))
       panel.say('已保存，新开的 Orca 会话生效。')
     })

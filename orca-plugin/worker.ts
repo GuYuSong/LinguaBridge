@@ -1,4 +1,4 @@
-// Runs in a Node process of its own beside Orca. It lets the installed LinguaBridge.exe do what the panel wants, and
+// Runs in a Node process of its own beside Orca. It lets the installed LinguaBridge do what the panel wants, and
 // tells the panel and the status bar when something changes. It does not read or change Orca's chats.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -10,15 +10,18 @@ import { setTimeout as pause } from 'node:timers/promises'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { Job, JobResult, Page, Status } from './protocol'
 
+const isMac = process.platform === 'darwin'
 const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
-const home = join(localAppData, 'LinguaBridge')
-const program = join(home, 'bin', 'LinguaBridge.exe')
-const orcaCommand = join(localAppData, 'Programs', 'Orca', 'resources', 'bin', 'orca.exe')
+const home = isMac ? join(homedir(), '.linguabridge') : join(localAppData, 'LinguaBridge')
+const program = join(home, 'bin', isMac ? 'LinguaBridge' : 'LinguaBridge.exe')
+const orcaCommand = isMac
+  ? process.env.ORCA_CLI_COMMAND || '/Applications/Orca.app/Contents/Resources/bin/orca'
+  : join(localAppData, 'Programs', 'Orca', 'resources', 'bin', 'orca.exe')
 /** Written by the running Orca, for its command line tool. */
 const orcaConnection = join(process.env.ORCA_USER_DATA_PATH ?? '', 'orca-runtime.json')
 
 const PANEL = ['plugin', 'open', 'local.lingua-bridge', '--panel', 'translate', '--environment', 'local', '--json']
-/** Requests of the panel that LinguaBridge.exe answers directly. */
+/** Requests of the panel that LinguaBridge answers directly. */
 const PASSED_ON = ['mode', 'languages', 'settings', 'clear', 'startup', 'catalog', 'doctor', 'preview', 'agents', 'originals', 'translate', 'copy'] as const
 
 /** Runs one bridge command and returns what it prints. */
@@ -57,7 +60,7 @@ function openPanel() {
  */
 async function askOrca<Answer>(method: string, params: object | null = null): Promise<Answer> {
   const { transports, authToken } = JSON.parse(readFileSync(orcaConnection, 'utf8'))
-  const socket = connect(transports.find((transport: { kind: string }) => transport.kind === 'named-pipe').endpoint)
+  const socket = connect(transports.find((transport: { kind: string }) => transport.kind === (isMac ? 'unix' : 'named-pipe')).endpoint)
   socket.setTimeout(5000, () => socket.destroy(new Error('Orca 没有回答')))
   socket.write(JSON.stringify({ id: randomUUID(), authToken, method, params }) + '\n')
   let rest = ''

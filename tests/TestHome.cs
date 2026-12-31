@@ -18,7 +18,7 @@ internal sealed class TestHome
         // The program reads them only once. Until here, nothing of it may have been used.
         Environment.SetEnvironmentVariable("LINGUABRIDGE_HOME", folder);
         Environment.SetEnvironmentVariable("T3CODE_HOME", Path.Combine(folder, "t3"));
-        if (Install.Home != folder) throw new InvalidOperationException("The tests would use a real installation: " + Install.Home);
+        if (!LocalPath.IsNamed(Install.Home, Path.GetFileName(folder))) throw new InvalidOperationException("The tests would use a real installation: " + Install.Home);
         Model = new FakeModel();
     }
 

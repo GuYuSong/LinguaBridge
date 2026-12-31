@@ -130,7 +130,7 @@ function AgentCard({ agent }: { agent: Agent }) {
         <Text weight="medium">{agent.label}</Text>
         <Badge tone={agent.available ? 'success' : 'warning'}>{agent.available ? '已找到' : '未配置'}</Badge>
       </Row>
-      {agent.id === 'cage' && <Text size="xs" muted>只用于 Cage 独立的 Claude 兼容配置，仍通过 claude-cage.exe 启动。</Text>}
+      {agent.id === 'cage' && <Text size="xs" muted>只用于 Cage 独立的 Claude 兼容配置，仍通过 claude-cage 启动。</Text>}
       <CodeView code={agent.command} wrap/>
       <Row wrap gap="xs">
         <CopyButton text={agent.command} name={agent.command} label="复制命令"/>

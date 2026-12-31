@@ -115,12 +115,12 @@ internal static class PanelRequests
         return updated;
     }
 
-    /// <summary>The path comes from a file dialog on this computer, never from the panel.</summary>
+    /// <summary>The path comes from a dialog on this computer, never from the panel.</summary>
     static async Task<Options> ChooseProgram(JsonObject request, Options options)
     {
         var id = Text(request, "id");
         var agent = Agent.List(options).FirstOrDefault(agent => agent.Id == id) ?? throw new BridgeError("未知客户端");
-        return Agent.SetProgram(options, id, request.Flag("reset") == true ? "" : await Dialogs.PickProgram(agent.Label));
+        return Agent.SetProgram(options, id, request.Flag("reset") == true ? "" : await Dialogs.PickProgram(agent.Label, Agent.ProgramOf(options, id)));
     }
 
     static void RequireSamePair(JsonObject request, Options options, string message)

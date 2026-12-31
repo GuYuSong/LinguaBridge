@@ -5,54 +5,23 @@ using Microsoft.Win32.SafeHandles;
 
 namespace LinguaBridge;
 
-/// <summary>
-/// Starts this program again as a long-running helper: the model engine or the T3 service.
-/// Each helper owns a named mutex, its gate, for as long as it runs.
-/// </summary>
-internal static class BackgroundService
+/// <summary>A process that does not depend on this one, and outlives it.</summary>
+internal sealed class DetachedProcess : IDisposable
 {
-    static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(5.5);
-    static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(45);
+    readonly SafeFileHandle process;
 
-    internal static bool IsRunning(string gate)
-    {
-        if (!Mutex.TryOpenExisting(gate, out var handle)) return false;
-        handle.Dispose();
-        return true;
-    }
+    DetachedProcess(SafeFileHandle process) => this.process = process;
 
-    /// <summary>
-    /// Waits until the helper is ready and starts it if needed. Several chats, T3 and Orca can ask at the same moment.
-    /// One of them starts the helper, all of them wait for its own sign of readiness.
-    /// </summary>
-    internal static async Task<bool> Ensure(string gate, Func<bool> isReady, Func<ProcessStartInfo> describe)
-    {
-        if (isReady()) return true;
-        using var election = new Mutex(false, gate + "-starting", out var isStarter);
-        var clock = Stopwatch.StartNew();
-        // A previous helper may be about to exit: no longer ready, but still holding its gate.
-        while (isStarter && IsRunning(gate))
-        {
-            if (isReady()) return true;
-            if (clock.Elapsed >= StartLimit) return false;
-            await Task.Delay(PollInterval);
-        }
-        if (isReady()) return true;
-        using var child = isStarter ? Start(describe()) : null;
-        while (!isReady())
-        {
-            var hasFailed = child != null && HasExited(child) && !IsRunning(gate);
-            if (hasFailed || clock.Elapsed >= StartLimit) return isReady();
-            await Task.Delay(PollInterval);
-        }
-        return true;
-    }
+    internal bool HasExited => WaitForSingleObject(process, 0) == 0;
+
+    /// <summary>It goes on running.</summary>
+    public void Dispose() => process.Dispose();
 
     /// <summary>
     /// Process.Start would pass on every inheritable handle, not only the redirected streams. A shell that waits for
     /// its pipes to close would then wait for the helper too, so this start turns inheritance off.
     /// </summary>
-    static SafeFileHandle Start(ProcessStartInfo info)
+    internal static DetachedProcess Start(ProcessStartInfo info)
     {
         var environment = new StringBuilder();
         foreach (var (name, value) in info.Environment.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
@@ -64,10 +33,8 @@ internal static class BackgroundService
                 NoWindow | UnicodeEnvironment, environment.ToString(), Install.Home, ref startup, out var created))
             throw new BridgeError($"无法启动本机翻译进程（Windows {Marshal.GetLastWin32Error()}）");
         using var thread = new SafeFileHandle(created.Thread, ownsHandle: true);
-        return new SafeFileHandle(created.Process, ownsHandle: true);
+        return new(new SafeFileHandle(created.Process, ownsHandle: true));
     }
-
-    static bool HasExited(SafeFileHandle process) => WaitForSingleObject(process, 0) == 0;
 
     const uint NoWindow = 0x08000000, UnicodeEnvironment = 0x400;
 

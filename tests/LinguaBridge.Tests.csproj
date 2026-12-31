@@ -1,7 +1,8 @@
 <!-- Compiles the sources of the program together with its tests, which can then use everything that is internal. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows'))">net10.0-windows</TargetFramework>
     <RootNamespace>LinguaBridge</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -14,4 +15,5 @@
     <Compile Include="../src/**/*.cs" Exclude="../src/Program.cs;../src/bin/**;../src/obj/**" LinkBase="src" />
     <None Include="file-names.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="../src/Platform.props" />
 </Project>

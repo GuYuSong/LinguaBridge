@@ -35,12 +35,8 @@ internal sealed class Originals : IDisposable
     /// <summary>Everything that still has to be written, one after the other.</summary>
     Task writing = Task.CompletedTask;
 
-    internal Originals()
-    {
-        foreach (var key in EncryptedFolder.UnsavedAnswers.Keys())
-            try { File.Delete(EncryptedFolder.UnsavedAnswers.PathOf(key)); } // Left behind by a power failure.
-            catch { /* Another chat is using it. */ }
-    }
+    /// <summary>A power failure can have left files behind. Those of other chats that are open stay.</summary>
+    internal Originals() => EncryptedFolder.UnsavedAnswers.RemoveUnused();
 
     static string KeyOf(string chat) => EncryptedFolder.KeyOf(new { chat });
 

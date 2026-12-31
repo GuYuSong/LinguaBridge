@@ -1,4 +1,4 @@
-// What the panel asks of the worker. Everything but `open`, `start`, `wait` and `openChat` goes on to LinguaBridge.exe,
+// What the panel asks of the worker. Everything but `open`, `start`, `wait` and `openChat` goes on to LinguaBridge,
 // which answers T3's panel in the same way. The fields are those of src/Panel/PanelRequests.cs and OrcaRequests.cs.
 
 export type Page = 'models' | 'source' | 'preview' | 'terms' | 'more'
@@ -80,7 +80,7 @@ export type JobResult = { error?: string; status?: Status; agents?: Agent[]; isC
 
 declare module 'orca' {
   interface PluginRequests {
-    /** The first request of a panel. `program` is where LinguaBridge.exe should be when it is missing. */
+    /** The first request of a panel. `program` is where LinguaBridge should be when it is missing. */
     open: { output: { status: Status | null; program: string; page: Page | null; job: Job['op'] | null } }
     /** Begins a job. It goes on while the panel is closed. */
     start: { input: Job }

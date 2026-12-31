@@ -107,7 +107,7 @@ internal sealed record Options
         if (Mode is not ("zh" or "off")) throw new BridgeError("mode 须为 zh 或 off");
         if (Backend is not ("local" or "openai" or "host")) throw new BridgeError("翻译服务类型无效");
         if (AgentPaths == null || AgentPaths.Any(pair => !Agent.Accepts(pair.Key, pair.Value)))
-            throw new BridgeError("agentPaths 仅接受 claude、cage、antigravity、grok 的原版 EXE 完整路径");
+            throw new BridgeError("agentPaths 仅接受 claude、cage、antigravity、grok 的原版程序完整路径");
         if (TimeoutSeconds is < 5 or > 180 || IdleSeconds is < 10 or > 3600)
             throw new BridgeError("timeoutSeconds 范围是 5–180，idleSeconds 范围是 10–3600");
         Glossary.Validate(DefaultTerms);

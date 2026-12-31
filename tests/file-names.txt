@@ -270,3 +270,5 @@ md-模板.md
 检查清单.xlsx
 修改记录.xlsx
 启动脚本.bat
+安装或更新.command
+启动脚本.command

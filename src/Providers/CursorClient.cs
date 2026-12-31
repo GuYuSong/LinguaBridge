@@ -18,18 +18,19 @@ internal static partial class CursorClient
     [GeneratedRegex(@"\A(\d{4})\.(\d{1,2})\.(\d{1,2})(?:-(\d\d)-(\d\d)-(\d\d))?-[0-9a-f]+\z")]
     private static partial Regex VersionName { get; }
 
-    internal static ProviderRoute Find() => Find(LocalPath.SearchFolders(Path.Combine(LocalPath.LocalAppData, "cursor-agent"), Path.Combine(LocalPath.Profile, ".local", "bin")));
+    internal static ProviderRoute Find() => Find(LocalPath.SearchFolders(Programs.CursorFolders));
 
     /// <summary>
     /// The installer for Windows only adds scripts. They run the newest version with the Node.js that lies beside it. The same
-    /// is done here without them, so that no shell stands between the client and its pipes.
+    /// is done here without them, so that no shell stands between the client and its pipes. On macOS, the script puts Node.js in
+    /// its own place.
     /// </summary>
     internal static ProviderRoute Find(IEnumerable<string> folders)
     {
         foreach (var folder in folders)
         {
-            var program = Path.Combine(folder, "cursor-agent.exe");
-            if (File.Exists(program)) return new(ClientKind.Cursor, program);
+            var program = Path.Combine(folder, Programs.FileName("cursor-agent"));
+            if (Programs.Exists(program)) return new(ClientKind.Cursor, program);
             if (File.Exists(Path.Combine(folder, "cursor-agent.cmd")) && NewestVersion(Path.Combine(folder, "versions")) is { } version)
                 return new(ClientKind.Cursor, Path.Combine(version, "node.exe"), Script: Path.Combine(version, "index.js"));
         }
